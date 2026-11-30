@@ -1,6 +1,7 @@
 import calendar
 import datetime
 import io
+import altair as alt
 import pandas as pd
 import streamlit as st
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
@@ -14,7 +15,7 @@ from ortools.sat.python import cp_model
 st.set_page_config(page_title="Ottimizzatore Turni H24 (1-4 Mesi)", layout="wide")
 
 ORE = list(range(24))
-ETICHETTE_ORE = [f"{h:02d}:00 - {h:02d}:59" for h in ORE]
+ETICHETTE_ORE = [f"{h:02d}:00" for h in ORE]
 GIORNI = ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"]
 
 TURNI_FT_BASE = [
@@ -40,6 +41,9 @@ TURNI_PT_BASE = [
 
 TURNO_FT_SERA = ("S_16_24", 8, 16, 24, "Pomeriggio", [(0, h) for h in range(16, 24)])
 TURNO_PT_SERA = ("PT_19_24", 5, 19, 24, "Pomeriggio", [(0, h) for h in range(19, 24)])
+
+TUTTI_I_TURNI = TURNI_FT_BASE + TURNI_PT_BASE + [TURNO_FT_SERA, TURNO_PT_SERA]
+SLOTS_PER_CODICE = {t[0]: t[5] for t in TUTTI_I_TURNI}
 
 MAPPA_ETICHETTE = {
     "M_06_14": "06-14",
@@ -227,6 +231,189 @@ def carica_anagrafica(uploaded_file):
 
 
 # ==========================================
+# FUNZIONI GRAFICI ALTAIR (OPZIONI 1, 3, 4, 5)
+# ==========================================
+def grafico_h24_copertura(df_cop_mese, filtro_giorno):
+    """Opzione 1: Confronto Orario H24 (Fabbisogno vs Operatrici Attive)."""
+    if filtro_giorno == "Media Mensile (tutti i giorni)":
+        df_plot = df_cop_mese.groupby(["Ora", "Fascia"], as_index=False)[["Fabbisogno", "Attivi"]].mean()
+        df_plot["Fabbisogno"] = df_plot["Fabbisogno"].round(2)
+        df_plot["Attivi"] = df_plot["Attivi"].round(2)
+        titolo = "Media Giornaliera del Mese — Fabbisogno vs Attivi H24"
+    elif filtro_giorno.startswith("Media "):
+        g_sett = filtro_giorno.replace("Media ", "")
+        df_sub = df_cop_mese[df_cop_mese["Giorno_Sett"] == g_sett]
+        df_plot = df_sub.groupby(["Ora", "Fascia"], as_index=False)[["Fabbisogno", "Attivi"]].mean()
+        df_plot["Fabbisogno"] = df_plot["Fabbisogno"].round(2)
+        df_plot["Attivi"] = df_plot["Attivi"].round(2)
+        titolo = f"{filtro_giorno} — Fabbisogno vs Attivi H24"
+    else:
+        df_plot = df_cop_mese[df_cop_mese["Giorno_Label"] == filtro_giorno].copy()
+        titolo = f"Giorno {filtro_giorno} — Fabbisogno vs Attivi H24"
+
+    barre_attivi = (
+        alt.Chart(df_plot)
+        .mark_bar(color="#4C78A8", opacity=0.82, cornerRadiusTopLeft=3, cornerRadiusTopRight=3)
+        .encode(
+            x=alt.X("Fascia:N", sort=ETICHETTE_ORE, title="Fascia Oraria"),
+            y=alt.Y("Attivi:Q", title="Numero Operatrici"),
+            tooltip=["Fascia", "Attivi", "Fabbisogno"],
+        )
+    )
+
+    linea_fabb = (
+        alt.Chart(df_plot)
+        .mark_line(color="#E45756", strokeWidth=3, point=alt.OverlayMarkDef(color="#E45756", size=55))
+        .encode(
+            x=alt.X("Fascia:N", sort=ETICHETTE_ORE),
+            y=alt.Y("Fabbisogno:Q"),
+            tooltip=["Fascia", "Fabbisogno", "Attivi"],
+        )
+    )
+
+    return (barre_attivi + linea_fabb).properties(height=340, title=titolo).interactive()
+
+
+def grafico_radar_capacita(df_cap_mese, nome_mese):
+    """Opzione 3: Radar di Capacità Giornaliera (In Turno vs Riposo vs Ferie/Permessi/Malattia)."""
+    df_long = df_cap_mese.melt(
+        id_vars=["Giorno_Num", "Giorno_Label"],
+        value_vars=["In_Turno", "Riposo", "Assenze_FPM"],
+        var_name="Stato",
+        value_name="Operatrici",
+    )
+    mappa_stati = {
+        "In_Turno": "In Turno",
+        "Riposo": "Riposo (R)",
+        "Assenze_FPM": "Ferie / Permessi / Malattia",
+    }
+    df_long["Stato"] = df_long["Stato"].map(mappa_stati)
+
+    ordine_giorni = df_cap_mese["Giorno_Label"].tolist()
+    scala_colori = alt.Scale(
+        domain=["In Turno", "Riposo (R)", "Ferie / Permessi / Malattia"],
+        range=["#2E86AB", "#B0BEC5", "#E45756"],
+    )
+
+    chart = (
+        alt.Chart(df_long)
+        .mark_bar()
+        .encode(
+            x=alt.X("Giorno_Label:N", sort=ordine_giorni, title="Giorno del Mese"),
+            y=alt.Y("Operatrici:Q", title="Teste Organico", stack="zero"),
+            color=alt.Color("Stato:N", scale=scala_colori, title="Stato Organico"),
+            order=alt.Order("Stato:N", sort="ascending"),
+            tooltip=["Giorno_Label", "Stato", "Operatrici"],
+        )
+        .properties(height=330, title=f"Radar Capacità Giornaliera — {nome_mese}")
+        .interactive()
+    )
+    return chart
+
+
+def grafici_mix_efficienza(df_kpi_mesi):
+    """Opzione 4: Efficienza Ore (Utili vs Esubero vs Scoperte) e Mix Contrattuale (FT vs PT)."""
+    tot_fabb = int(df_kpi_mesi["Fabbisogno_h"].sum())
+    tot_scop = int(df_kpi_mesi["Ore_Scoperte_h"].sum())
+    tot_esub = int(df_kpi_mesi["Ore_Esubero_h"].sum())
+    tot_utili = max(0, tot_fabb - tot_scop)
+
+    df_eff = pd.DataFrame([
+        {"Categoria": "Ore Nette Utili", "Ore": tot_utili},
+        {"Categoria": "Ore Esubero", "Ore": tot_esub},
+        {"Categoria": "Ore Scoperte", "Ore": tot_scop},
+    ])
+    chart_eff = (
+        alt.Chart(df_eff)
+        .mark_arc(innerRadius=55, outerRadius=105)
+        .encode(
+            theta=alt.Theta("Ore:Q", stack=True),
+            color=alt.Color(
+                "Categoria:N",
+                scale=alt.Scale(
+                    domain=["Ore Nette Utili", "Ore Esubero", "Ore Scoperte"],
+                    range=["#2E86AB", "#F4B942", "#E45756"],
+                ),
+                title="Qualità Copertura",
+            ),
+            tooltip=["Categoria", "Ore"],
+        )
+        .properties(height=280, title="Ripartizione Ore (Utili vs Esubero vs Scoperte)")
+    )
+
+    tot_ft = int(df_kpi_mesi["Ore_FT_h"].sum())
+    tot_pt = int(df_kpi_mesi["Ore_PT_h"].sum())
+    df_mix = pd.DataFrame([
+        {"Contratto": "Full-Time (8h)", "Ore": tot_ft},
+        {"Contratto": "Part-Time (5h)", "Ore": tot_pt},
+    ])
+    chart_mix = (
+        alt.Chart(df_mix)
+        .mark_arc(innerRadius=55, outerRadius=105)
+        .encode(
+            theta=alt.Theta("Ore:Q", stack=True),
+            color=alt.Color(
+                "Contratto:N",
+                scale=alt.Scale(
+                    domain=["Full-Time (8h)", "Part-Time (5h)"],
+                    range=["#1F4E78", "#52B788"],
+                ),
+                title="Mix Contrattuale",
+            ),
+            tooltip=["Contratto", "Ore"],
+        )
+        .properties(height=280, title="Mix Ore Lavorate (Full-Time vs Part-Time)")
+    )
+    return chart_eff, chart_mix
+
+
+def grafico_prima_dopo_malattia(df_confronto_giorno, label_giorno):
+    """Opzione 5: Impatto Prima vs Buco Malattia vs Dopo Riparazione su un giorno critico."""
+    df_long = df_confronto_giorno.melt(
+        id_vars=["Ora", "Fascia"],
+        value_vars=["Fabbisogno", "Prima_Malattia", "Con_Buco_Malattia", "Dopo_Riparazione"],
+        var_name="Curva",
+        value_name="Operatrici",
+    )
+    mappa_curve = {
+        "Fabbisogno": "1. Fabbisogno Target",
+        "Prima_Malattia": "2. Prima della Malattia",
+        "Con_Buco_Malattia": "3. Con Buco Malattia",
+        "Dopo_Riparazione": "4. Dopo Riparazione",
+    }
+    df_long["Curva"] = df_long["Curva"].map(mappa_curve)
+
+    scala = alt.Scale(
+        domain=[
+            "1. Fabbisogno Target",
+            "2. Prima della Malattia",
+            "3. Con Buco Malattia",
+            "4. Dopo Riparazione",
+        ],
+        range=["#E45756", "#9E9E9E", "#F4A261", "#2A9D8F"],
+    )
+
+    chart = (
+        alt.Chart(df_long)
+        .mark_line(strokeWidth=3, point=True)
+        .encode(
+            x=alt.X("Fascia:N", sort=ETICHETTE_ORE, title="Fascia Oraria"),
+            y=alt.Y("Operatrici:Q", title="Operatrici Attive"),
+            color=alt.Color("Curva:N", scale=scala, title="Scenario"),
+            strokeDash=alt.condition(
+                alt.datum.Curva == "1. Fabbisogno Target",
+                alt.value([5, 5]),
+                alt.value([0]),
+            ),
+            tooltip=["Fascia", "Curva", "Operatrici"],
+        )
+        .properties(height=340, title=f"Impatto Malattia e Riparazione — {label_giorno}")
+        .interactive()
+    )
+    return chart
+
+
+# ==========================================
 # STEP 1: GENERATORE GRIGLIA EXCEL (1-4 MESI)
 # ==========================================
 def genera_griglia_excel_multimese(operatori, anno_inizio, mese_inizio, num_mesi):
@@ -344,7 +531,7 @@ def leggi_griglia_compilata(uploaded_file, operatori):
     }
     if "Ultimo_Giorno_Prec" in xls.sheet_names:
         df_prec = pd.read_excel(uploaded_file, sheet_name="Ultimo_Giorno_Prec")
-        mappa_fine = {t[0]: t[3] for t in (TURNI_FT_BASE + TURNI_PT_BASE + [TURNO_FT_SERA, TURNO_PT_SERA])}
+        mappa_fine = {t[0]: t[3] for t in TUTTI_I_TURNI}
         for _, r in df_prec.iterrows():
             op_id = int(r["ID"])
             if op_id in stato_iniziale:
@@ -612,11 +799,18 @@ def risolvi_singolo_mese(
     nuovi_we_cum = dict(we_cum)
     stats_op = {}
     righe_cal = []
+    ore_ft_tot = 0
+    ore_pt_tot = 0
 
     colonne_date = [
         f"{d+1:02d}/{mese:02d} {GIORNI[date_mese[d].weekday()]}" + ("*" if date_mese[d] in festivi else "")
         for d in range(num_gg)
     ]
+
+    # Contatori giornalieri per Opzione 3 (Radar Capacità)
+    in_turno_gg = [0] * num_gg
+    riposo_gg = [0] * num_gg
+    assenze_fpm_gg = [0] * num_gg
 
     for op in operatori:
         op_id = op["id"]
@@ -636,8 +830,12 @@ def risolvi_singolo_mese(
                 lav_giorni.append(False)
                 if cod_ass == "F":
                     ferie_op += 1
-                elif cod_ass == "R":
+                    assenze_fpm_gg[d] += 1
+                elif cod_ass in ("P", "M"):
+                    assenze_fpm_gg[d] += 1
+                else:
                     riposi_op += 1
+                    riposo_gg[d] += 1
             else:
                 assegnato = "R"
                 ha_lavorato = False
@@ -646,6 +844,10 @@ def risolvi_singolo_mese(
                         assegnato = cod
                         ha_lavorato = True
                         ore_op += durata_h
+                        if op["tipo"] == "FT":
+                            ore_ft_tot += durata_h
+                        else:
+                            ore_pt_tot += durata_h
                         if tag == "Notte":
                             notti_op += 1
                         if d in giorni_we_fest:
@@ -656,8 +858,11 @@ def risolvi_singolo_mese(
                         break
                 riga[col_name] = assegnato
                 lav_giorni.append(ha_lavorato)
-                if not ha_lavorato:
+                if ha_lavorato:
+                    in_turno_gg[d] += 1
+                else:
                     riposi_op += 1
+                    riposo_gg[d] += 1
 
         riga["Ore_Mese"] = ore_op
         riga["Notti"] = notti_op
@@ -679,6 +884,38 @@ def risolvi_singolo_mese(
             "Riposi": riposi_op,
         }
 
+    # Dati per Opzione 1 (Copertura H24 dettagliata)
+    righe_cop_h24 = []
+    for d in range(num_gg):
+        g_sett_lbl = GIORNI[date_mese[d].weekday()]
+        for h in ORE:
+            target_h = min(fabb_mese[d][h], 1) if (0 <= h <= 5) else fabb_mese[d][h]
+            if d == 0 and h <= 5 and is_primo_mese and not notte_prec_presente:
+                att_h, scop_h, esub_h = 1, 0, 0
+            else:
+                scop_h = solver.Value(scoperto[(d, h)])
+                esub_h = solver.Value(esubero[(d, h)])
+                att_h = target_h - scop_h + esub_h
+            righe_cop_h24.append({
+                "Giorno_Label": colonne_date[d],
+                "Giorno_Sett": g_sett_lbl,
+                "Ora": h,
+                "Fascia": ETICHETTE_ORE[h],
+                "Fabbisogno": target_h,
+                "Attivi": att_h,
+                "Scoperto": scop_h,
+                "Esubero": esub_h,
+            })
+
+    # Dati per Opzione 3 (Radar Capacità)
+    df_capacita_gg = pd.DataFrame({
+        "Giorno_Num": list(range(1, num_gg + 1)),
+        "Giorno_Label": colonne_date,
+        "In_Turno": in_turno_gg,
+        "Riposo": riposo_gg,
+        "Assenze_FPM": assenze_fpm_gg,
+    })
+
     fabb_tot = sum(
         (min(fabb_mese[d][h], 1) if 0 <= h <= 5 else fabb_mese[d][h])
         for d in range(num_gg)
@@ -699,6 +936,8 @@ def risolvi_singolo_mese(
         "Stato": solver.StatusName(status),
         "Fabbisogno_h": fabb_tot,
         "Ore_Lavorate_h": fabb_tot - ore_scop + ore_esub,
+        "Ore_FT_h": ore_ft_tot,
+        "Ore_PT_h": ore_pt_tot,
         "Ore_Scoperte_h": ore_scop,
         "Ore_Esubero_h": ore_esub,
         "Copertura_pct": round(((fabb_tot - ore_scop) / max(1, fabb_tot)) * 100, 1),
@@ -707,6 +946,8 @@ def risolvi_singolo_mese(
 
     return {
         "df_cal": pd.DataFrame(righe_cal),
+        "df_cop_h24": pd.DataFrame(righe_cop_h24),
+        "df_capacita_gg": df_capacita_gg,
         "kpi": kpi_mese,
         "nuovo_stato": nuovo_stato,
         "nuovi_notti_cum": nuovi_notti_cum,
@@ -719,7 +960,6 @@ def risolvi_singolo_mese(
 # STEP 3: EMERGENZA MALATTIA (MINIMA PERTURBAZIONE)
 # ==========================================
 def leggi_piano_pubblicato_mese(uploaded_file, nome_foglio):
-    """Legge un foglio 'Turni_YYYY-MM' dal Piano Turni Definitivo esportato."""
     df = pd.read_excel(uploaded_file, sheet_name=nome_foglio)
     df = df[pd.to_numeric(df["ID"], errors="coerce").notna()].copy()
     df["ID"] = df["ID"].astype(int)
@@ -743,6 +983,23 @@ def leggi_piano_pubblicato_mese(uploaded_file, nome_foglio):
     return piano_orig, colonne_date
 
 
+def calcola_attivi_da_piano(piano_dict, operatori, num_gg, escludi_op_giorni=None):
+    """Calcola la matrice attivi[d][h] a partire da un dizionario {(op_id, d): codice_turno}."""
+    attivi = [[0] * 24 for _ in range(num_gg)]
+    escludi = escludi_op_giorni or set()
+    for op in operatori:
+        op_id = op["id"]
+        for d in range(num_gg):
+            if (op_id, d) in escludi:
+                continue
+            cod = piano_dict.get((op_id, d), "R")
+            if cod in SLOTS_PER_CODICE:
+                for off, h in SLOTS_PER_CODICE[cod]:
+                    if 0 <= d + off < num_gg:
+                        attivi[d + off][h] += 1
+    return attivi
+
+
 def ripara_emergenza_malattia(
     anno,
     mese,
@@ -758,7 +1015,6 @@ def ripara_emergenza_malattia(
     abilita_serali=True,
     tempo_max=15.0,
 ):
-    """Riottimizza il mese congelando il passato e minimizzando le modifiche alle colleghe."""
     model = cp_model.CpModel()
     num_gg = len(colonne_date)
     festivi = festivi_italiani(anno)
@@ -891,7 +1147,6 @@ def ripara_emergenza_malattia(
     # 4. Funzione Obiettivo di Riparazione
     tot_scop_futuro = sum(scoperto[(d, h)] for d in range(d_start, num_gg) for h in ORE)
     tot_esub_futuro = sum(esubero[(d, h)] for d in range(d_start, num_gg) for h in ORE)
-
     peso_scop = 1_500 if modalita_riparazione == "solo_critiche" else 100_000
 
     model.Minimize(
@@ -911,6 +1166,8 @@ def ripara_emergenza_malattia(
     righe_cal = []
     elenco_modifiche = []
     colleghe_toccate = set()
+    piano_nuovo = {}
+    tot_slot_colleghe = 0
 
     for op in operatori:
         op_id = op["id"]
@@ -937,6 +1194,10 @@ def ripara_emergenza_malattia(
                         break
 
             riga[col_name] = nuovo_cod
+            piano_nuovo[(op_id, d)] = nuovo_cod
+
+            if d >= d_start and not (op_id in id_malati and d_start <= d <= d_end):
+                tot_slot_colleghe += 1
 
             if d >= d_start and nuovo_cod != orig:
                 orig_lbl = MAPPA_ETICHETTE.get(orig, orig)
@@ -967,13 +1228,38 @@ def ripara_emergenza_malattia(
         riga["Weekend/Fest"] = we_op
         righe_cal.append(riga)
 
-    ore_scop_res = solver.Value(tot_scop_futuro)
+    # Dati per Opzione 5 (Grafico Prima vs Buco vs Dopo)
+    escludi_mal = {(op_id, d) for op_id in id_malati for d in range(d_start, d_end + 1)}
+    att_prima = calcola_attivi_da_piano(piano_orig, operatori, num_gg)
+    att_buco = calcola_attivi_da_piano(piano_orig, operatori, num_gg, escludi_op_giorni=escludi_mal)
+    att_dopo = calcola_attivi_da_piano(piano_nuovo, operatori, num_gg)
+
+    confronto_giorni = {}
+    for d in range(d_start, min(num_gg, d_end + 3)):
+        righe_g = []
+        for h in ORE:
+            target_h = min(fabb_mese[d][h], 1) if (0 <= h <= 5) else fabb_mese[d][h]
+            righe_g.append({
+                "Ora": h,
+                "Fascia": ETICHETTE_ORE[h],
+                "Fabbisogno": target_h,
+                "Prima_Malattia": att_prima[d][h],
+                "Con_Buco_Malattia": att_buco[d][h],
+                "Dopo_Riparazione": att_dopo[d][h],
+            })
+        confronto_giorni[colonne_date[d]] = pd.DataFrame(righe_g)
+
+    n_mod_colleghe = sum(1 for m in elenco_modifiche if m["Azione"] != "Malattia registrata")
+    stabilita_pct = round(((tot_slot_colleghe - n_mod_colleghe) / max(1, tot_slot_colleghe)) * 100, 1)
+
     return {
         "df_cal": pd.DataFrame(righe_cal),
         "df_modifiche": pd.DataFrame(elenco_modifiche),
+        "confronto_giorni": confronto_giorni,
         "colleghe_coinvolte": len(colleghe_toccate),
-        "n_modifiche_colleghe": sum(1 for m in elenco_modifiche if m["Azione"] != "Malattia registrata"),
-        "ore_scoperte_residue": ore_scop_res,
+        "n_modifiche_colleghe": n_mod_colleghe,
+        "stabilita_pct": stabilita_pct,
+        "ore_scoperte_residue": solver.Value(tot_scop_futuro),
     }
 
 
@@ -1261,6 +1547,8 @@ else:
 
                         kpi_mesi = []
                         calendari_mesi = {}
+                        coperture_h24_mesi = {}
+                        capacita_gg_mesi = {}
                         barra = st.progress(0)
                         stato_txt = st.empty()
                         fallito = False
@@ -1300,6 +1588,8 @@ else:
 
                             kpi_mesi.append(ris["kpi"])
                             calendari_mesi[foglio] = ris["df_cal"]
+                            coperture_h24_mesi[foglio] = ris["df_cop_h24"]
+                            capacita_gg_mesi[foglio] = ris["df_capacita_gg"]
                             stato_curr = ris["nuovo_stato"]
                             notti_cum = ris["nuovi_notti_cum"]
                             we_cum = ris["nuovi_we_cum"]
@@ -1319,28 +1609,35 @@ else:
                                 "df_kpi_mesi": df_kpi_mesi,
                                 "df_equita": df_equita,
                                 "calendari_mesi": calendari_mesi,
+                                "coperture_h24_mesi": coperture_h24_mesi,
+                                "capacita_gg_mesi": capacita_gg_mesi,
                                 "excel_out": esporta_piano_definitivo(df_kpi_mesi, df_equita, calendari_mesi),
                             }
 
-                # Mostra i risultati salvati in memoria (persiste al cambio del menu a tendina e al download)
+                # Visualizzazione risultati persistenti + Dashboard Grafica (Opzioni 1, 3, 4)
                 if "risultati_step2" in st.session_state:
                     res2 = st.session_state["risultati_step2"]
                     df_kpi_mesi = res2["df_kpi_mesi"]
                     df_equita = res2["df_equita"]
                     calendari_mesi = res2["calendari_mesi"]
+                    coperture_h24_mesi = res2["coperture_h24_mesi"]
+                    capacita_gg_mesi = res2["capacita_gg_mesi"]
                     fogli_ris = res2["fogli_mesi"]
 
                     st.divider()
                     tot_fabb = df_kpi_mesi["Fabbisogno_h"].sum()
                     tot_scop = df_kpi_mesi["Ore_Scoperte_h"].sum()
+                    tot_lav = df_kpi_mesi["Ore_Lavorate_h"].sum()
                     tot_costo = df_kpi_mesi["Costo_Euro"].sum()
                     cop_glob = round(((tot_fabb - tot_scop) / max(1, tot_fabb)) * 100, 1)
+                    eff_glob = round(((tot_fabb - tot_scop) / max(1, tot_lav)) * 100, 1)
 
-                    m1, m2, m3, m4 = st.columns(4)
+                    m1, m2, m3, m4, m5 = st.columns(5)
                     m1.metric("Copertura Globale", f"{cop_glob}%")
-                    m2.metric("Ore Scoperte Totali", f"{tot_scop} h")
-                    m3.metric("Costo Totale Periodo", f"€ {tot_costo:,.2f}")
-                    m4.metric("Mesi Pianificati", f"{len(fogli_ris)}")
+                    m2.metric("Efficienza Ore", f"{eff_glob}%")
+                    m3.metric("Ore Scoperte", f"{tot_scop} h")
+                    m4.metric("Costo Totale", f"€ {tot_costo:,.2f}")
+                    m5.metric("Mesi Pianificati", f"{len(fogli_ris)}")
 
                     st.download_button(
                         label="Scarica Piano Turni Definitivo (.xlsx)",
@@ -1350,16 +1647,48 @@ else:
                         type="primary",
                     )
 
-                    st.subheader("Riepilogo Mensile")
-                    st.dataframe(df_kpi_mesi, use_container_width=True, hide_index=True)
+                    # Opzione 4: Mix Contrattuale & Efficienza Ore (sul periodo intero)
+                    st.subheader("Analisi Efficienza e Mix Contrattuale (FT vs PT)")
+                    ch_eff, ch_mix = grafici_mix_efficienza(df_kpi_mesi)
+                    col_g1, col_g2 = st.columns(2)
+                    col_g1.altair_chart(ch_eff, use_container_width=True)
+                    col_g2.altair_chart(ch_mix, use_container_width=True)
 
-                    st.subheader("Controllo Equità Operatori (Notti & Weekend sul periodo)")
-                    st.dataframe(df_equita, use_container_width=True, hide_index=True)
+                    st.divider()
+                    st.subheader("Analisi Dettagliata per Mese")
+                    mese_vis = st.selectbox("Seleziona il mese da analizzare:", fogli_ris, key="sel_mese_step2")
 
-                    mese_vis = st.selectbox("Ispeziona calendario del mese:", fogli_ris, key="sel_mese_step2")
-                    st.dataframe(calendari_mesi[mese_vis], use_container_width=True, hide_index=True)
+                    # Opzione 1: Confronto Orario H24
+                    df_cop_sel = coperture_h24_mesi[mese_vis]
+                    opzioni_giorno = (
+                        ["Media Mensile (tutti i giorni)"]
+                        + [f"Media {g}" for g in GIORNI]
+                        + df_cop_sel["Giorno_Label"].unique().tolist()
+                    )
+                    filtro_g = st.selectbox(
+                        "Filtra curva H24 (Fabbisogno in rosso vs Operatrici attive in blu):",
+                        opzioni_giorno,
+                        key="sel_giorno_h24",
+                    )
+                    st.altair_chart(grafico_h24_copertura(df_cop_sel, filtro_g), use_container_width=True)
 
-        # --- TAB 3: EMERGENZA MALATTIA (SHIFT REPAIR) ---
+                    # Opzione 3: Radar di Capacità Giornaliera
+                    st.altair_chart(grafico_radar_capacita(capacita_gg_mesi[mese_vis], mese_vis), use_container_width=True)
+
+                    # Tabelle di dettaglio
+                    t_cal, t_kpi, t_eq = st.tabs([
+                        f"Calendario Turni ({mese_vis})",
+                        "Riepilogo Mensile",
+                        "Tabella Equità Operatori",
+                    ])
+                    with t_cal:
+                        st.dataframe(calendari_mesi[mese_vis], use_container_width=True, hide_index=True)
+                    with t_kpi:
+                        st.dataframe(df_kpi_mesi, use_container_width=True, hide_index=True)
+                    with t_eq:
+                        st.dataframe(df_equita, use_container_width=True, hide_index=True)
+
+        # --- TAB 3: EMERGENZA MALATTIA (SHIFT REPAIR + OPZIONE 5) ---
         with tab3:
             st.subheader("Gestione Emergenze Malattia (Ripianificazione a Minima Perturbazione)")
             st.write(
@@ -1457,10 +1786,11 @@ else:
                     nome_mese_r = res3["nome_mese"]
 
                     st.divider()
-                    k1, k2, k3 = st.columns(3)
-                    k1.metric("Colleghe Coinvolte", f"{ris_rip['colleghe_coinvolte']}")
-                    k2.metric("Turni Modificati alle Colleghe", f"{ris_rip['n_modifiche_colleghe']}")
-                    k3.metric("Ore Scoperte Residue", f"{ris_rip['ore_scoperte_residue']} h")
+                    k1, k2, k3, k4 = st.columns(4)
+                    k1.metric("Stabilità Piano Reparto", f"{ris_rip['stabilita_pct']}%")
+                    k2.metric("Colleghe Coinvolte", f"{ris_rip['colleghe_coinvolte']}")
+                    k3.metric("Turni Modificati", f"{ris_rip['n_modifiche_colleghe']}")
+                    k4.metric("Ore Scoperte Residue", f"{ris_rip['ore_scoperte_residue']} h")
 
                     st.download_button(
                         label=f"Scarica Piano Riparato {nome_mese_r} (.xlsx)",
@@ -1468,6 +1798,15 @@ else:
                         file_name=f"Piano_Riparato_{nome_mese_r}.xlsx",
                         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         type="primary",
+                    )
+
+                    # Opzione 5: Grafico Prima vs Buco Malattia vs Dopo Riparazione
+                    st.subheader("Impatto Orario: Prima vs Buco Malattia vs Dopo Riparazione")
+                    giorni_disp = list(ris_rip["confronto_giorni"].keys())
+                    g_mal_sel = st.selectbox("Seleziona il giorno da ispezionare:", giorni_disp, key="sel_giorno_mal")
+                    st.altair_chart(
+                        grafico_prima_dopo_malattia(ris_rip["confronto_giorni"][g_mal_sel], g_mal_sel),
+                        use_container_width=True,
                     )
 
                     st.subheader("Elenco Puntuale Modifiche da Comunicare")
