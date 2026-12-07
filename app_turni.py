@@ -18,6 +18,16 @@ ORE = list(range(24))
 ETICHETTE_ORE = [f"{h:02d}:00" for h in ORE]
 GIORNI = ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"]
 
+MAPPA_GIORNI_IT = {
+    "lun": "Lun", "lunedi": "Lun", "lunedì": "Lun",
+    "mar": "Mar", "martedi": "Mar", "martedì": "Mar",
+    "mer": "Mer", "mercoledi": "Mer", "mercoledì": "Mer",
+    "gio": "Gio", "giovedi": "Gio", "giovedì": "Gio",
+    "ven": "Ven", "venerdi": "Ven", "venerdì": "Ven",
+    "sab": "Sab", "sabato": "Sab",
+    "dom": "Dom", "domenica": "Dom",
+}
+
 TURNI_FT_BASE = [
     ("M_06_14", 8, 6, 14, "Mattina", [(0, h) for h in range(6, 14)]),
     ("M_07_15", 8, 7, 15, "Mattina", [(0, h) for h in range(7, 15)]),
@@ -127,31 +137,24 @@ def lista_mesi(anno_inizio, mese_inizio, num_mesi):
 # PARSING FILE INPUT (FABBISOGNO & ANAGRAFICA)
 # ==========================================
 def genera_template_anagrafica():
-    dati = []
-    for i in range(19):
-        dati.append({
-            "ID": i,
-            "Nome": f"Op_FT_{i+1:02d}",
-            "Tipo": "FT",
-            "Costo_Orario": 15.0,
-            "Max_Giorni": 5,
-            "Esenzione_Notte": "Si" if i in (0, 1, 2) else "No",
-            "Fascia_Preferita": "Mattina" if i % 3 == 0 else ("Pomeriggio" if i % 3 == 1 else "Indifferente"),
-            "Riposo_Preferito": "Dom" if i == 0 else ("Sab" if i == 1 else "Nessuno"),
-            "Riposo_Fisso": "Si" if i in (0, 1) else "No",
-        })
-    for i in range(5):
-        dati.append({
-            "ID": i + 19,
-            "Nome": f"Op_PT_{i+1:02d}",
-            "Tipo": "PT",
-            "Costo_Orario": 13.0,
-            "Max_Giorni": 5,
-            "Esenzione_Notte": "Si",
-            "Fascia_Preferita": "Mattina" if i < 3 else "Pomeriggio",
-            "Riposo_Preferito": "Dom" if i == 0 else "Nessuno",
-            "Riposo_Fisso": "No",
-        })
+    """Genera il template Excel aggiornato con Riposo_1, Riposo_2 ed Esenzione_Festivi."""
+    dati = [
+        {"ID": 0, "Nome": "Martina", "Tipo": "FT", "Costo_Orario": 15, "Max_Giorni": 5, "Esenzione_Notte": "Si", "Esenzione_Festivi": "No", "Riposo_Fisso": "Si", "Riposo_1": "Martedì", "Riposo_2": "Mercoledì"},
+        {"ID": 1, "Nome": "Elena", "Tipo": "FT", "Costo_Orario": 15, "Max_Giorni": 5, "Esenzione_Notte": "No", "Esenzione_Festivi": "No", "Riposo_Fisso": "Si", "Riposo_1": "Lunedì", "Riposo_2": "Martedì"},
+        {"ID": 2, "Nome": "Jessica", "Tipo": "FT", "Costo_Orario": 15, "Max_Giorni": 5, "Esenzione_Notte": "No", "Esenzione_Festivi": "No", "Riposo_Fisso": "Si", "Riposo_1": "Mercoledì", "Riposo_2": "Giovedì"},
+        {"ID": 3, "Nome": "Laura", "Tipo": "FT", "Costo_Orario": 15, "Max_Giorni": 5, "Esenzione_Notte": "No", "Esenzione_Festivi": "No", "Riposo_Fisso": "Si", "Riposo_1": "Giovedì", "Riposo_2": "Venerdì"},
+        {"ID": 4, "Nome": "Valeria", "Tipo": "FT", "Costo_Orario": 15, "Max_Giorni": 5, "Esenzione_Notte": "No", "Esenzione_Festivi": "No", "Riposo_Fisso": "Si", "Riposo_1": "Giovedì", "Riposo_2": "Venerdì"},
+        {"ID": 5, "Nome": "Olga", "Tipo": "FT", "Costo_Orario": 15, "Max_Giorni": 5, "Esenzione_Notte": "No", "Esenzione_Festivi": "No", "Riposo_Fisso": "Si", "Riposo_1": "Venerdì", "Riposo_2": "Sabato"},
+        {"ID": 6, "Nome": "Elisa", "Tipo": "FT", "Costo_Orario": 15, "Max_Giorni": 5, "Esenzione_Notte": "No", "Esenzione_Festivi": "No", "Riposo_Fisso": "Si", "Riposo_1": "Martedì", "Riposo_2": "Mercoledì"},
+        {"ID": 7, "Nome": "Monica", "Tipo": "FT", "Costo_Orario": 15, "Max_Giorni": 5, "Esenzione_Notte": "Si", "Esenzione_Festivi": "Si", "Riposo_Fisso": "Si", "Riposo_1": "Sabato", "Riposo_2": "Domenica"},
+        {"ID": 8, "Nome": "Monia", "Tipo": "FT", "Costo_Orario": 15, "Max_Giorni": 5, "Esenzione_Notte": "Si", "Esenzione_Festivi": "Si", "Riposo_Fisso": "Si", "Riposo_1": "Sabato", "Riposo_2": "Domenica"},
+        {"ID": 9, "Nome": "Manuela", "Tipo": "PT", "Costo_Orario": 13, "Max_Giorni": 5, "Esenzione_Notte": "Si", "Esenzione_Festivi": "No", "Riposo_Fisso": "Si", "Riposo_1": "Lunedì", "Riposo_2": "Martedì"},
+        {"ID": 10, "Nome": "Rita", "Tipo": "PT", "Costo_Orario": 13, "Max_Giorni": 5, "Esenzione_Notte": "Si", "Esenzione_Festivi": "No", "Riposo_Fisso": "Si", "Riposo_1": "Giovedì", "Riposo_2": "Venerdì"},
+        {"ID": 11, "Nome": "Viviana", "Tipo": "PT", "Costo_Orario": 13, "Max_Giorni": 5, "Esenzione_Notte": "Si", "Esenzione_Festivi": "No", "Riposo_Fisso": "Si", "Riposo_1": "Mercoledì", "Riposo_2": "Giovedì"},
+        {"ID": 12, "Nome": "Nicole", "Tipo": "PT", "Costo_Orario": 13, "Max_Giorni": 5, "Esenzione_Notte": "Si", "Esenzione_Festivi": "No", "Riposo_Fisso": "Si", "Riposo_1": "Domenica", "Riposo_2": "Lunedì"},
+        {"ID": 13, "Nome": "Eva", "Tipo": "PT", "Costo_Orario": 13, "Max_Giorni": 5, "Esenzione_Notte": "Si", "Esenzione_Festivi": "No", "Riposo_Fisso": "Si", "Riposo_1": "Martedì", "Riposo_2": "Mercoledì"},
+        {"ID": 14, "Nome": "Simona", "Tipo": "PT", "Costo_Orario": 13, "Max_Giorni": 5, "Esenzione_Notte": "Si", "Esenzione_Festivi": "Si", "Riposo_Fisso": "Si", "Riposo_1": "Sabato", "Riposo_2": "Domenica"},
+    ]
     buffer = io.BytesIO()
     with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
         pd.DataFrame(dati).to_excel(writer, sheet_name="Anagrafica", index=False)
@@ -199,33 +202,53 @@ def normalizza_bool(val):
     return str(val).strip().lower() in ("si", "sì", "yes", "true", "1", "x")
 
 
+def normalizza_giorno_it(val):
+    if pd.isna(val):
+        return None
+    s = str(val).strip().lower()
+    if s in MAPPA_GIORNI_IT:
+        return MAPPA_GIORNI_IT[s]
+    s3 = s[:3]
+    return MAPPA_GIORNI_IT.get(s3, None)
+
+
 def carica_anagrafica(uploaded_file):
+    """Legge l'anagrafica con supporto a Riposo_1, Riposo_2, Esenzione_Notte ed Esenzione_Festivi."""
     if uploaded_file.name.lower().endswith(".csv"):
         df = pd.read_csv(uploaded_file)
     else:
         df = pd.read_excel(uploaded_file)
 
+    cols_lower = {c.strip().lower(): c for c in df.columns}
+
     operatori = []
     for _, r in df.iterrows():
-        esenzione_notte = normalizza_bool(r["Esenzione_Notte"]) if "Esenzione_Notte" in df.columns else False
-        fascia_pref = str(r["Fascia_Preferita"]).strip().capitalize() if "Fascia_Preferita" in df.columns else "Indifferente"
-        if fascia_pref not in ("Mattina", "Pomeriggio", "Notte"):
-            fascia_pref = "Indifferente"
+        if pd.isna(r[cols_lower["id"]]):
+            continue
 
-        riposo_raw = str(r["Riposo_Preferito"]).strip().capitalize()[:3] if "Riposo_Preferito" in df.columns else "Nessuno"
-        riposo_pref = riposo_raw if riposo_raw in GIORNI else "Nessuno"
-        riposo_fisso = normalizza_bool(r["Riposo_Fisso"]) if "Riposo_Fisso" in df.columns else False
+        tipo = str(r[cols_lower["tipo"]]).strip().upper()
+        es_notte = normalizza_bool(r[cols_lower["esenzione_notte"]]) if "esenzione_notte" in cols_lower else False
+        es_festivi = normalizza_bool(r[cols_lower["esenzione_festivi"]]) if "esenzione_festivi" in cols_lower else False
+        rip_fisso = normalizza_bool(r[cols_lower["riposo_fisso"]]) if "riposo_fisso" in cols_lower else False
+
+        giorni_riposo = []
+        if rip_fisso:
+            for col_key in ("riposo_1", "riposo_2", "riposo_preferito"):
+                if col_key in cols_lower:
+                    g_norm = normalizza_giorno_it(r[cols_lower[col_key]])
+                    if g_norm and g_norm not in giorni_riposo:
+                        giorni_riposo.append(g_norm)
 
         operatori.append({
-            "id": int(r["ID"]),
-            "nome": str(r["Nome"]),
-            "tipo": str(r["Tipo"]).strip().upper(),
-            "costo_orario": float(r["Costo_Orario"]),
-            "max_giorni": int(r["Max_Giorni"]),
-            "esenzione_notte": esenzione_notte or (str(r["Tipo"]).strip().upper() == "PT"),
-            "fascia_preferita": fascia_pref,
-            "riposo_preferito": riposo_pref,
-            "riposo_fisso": riposo_fisso,
+            "id": int(r[cols_lower["id"]]),
+            "nome": str(r[cols_lower["nome"]]).strip(),
+            "tipo": tipo,
+            "costo_orario": float(r[cols_lower["costo_orario"]]),
+            "max_giorni": int(r[cols_lower["max_giorni"]]),
+            "esenzione_notte": es_notte or (tipo == "PT"),
+            "esenzione_festivi": es_festivi,
+            "riposo_fisso": rip_fisso and len(giorni_riposo) > 0,
+            "riposi_fissi_giorni": giorni_riposo,
         })
     return operatori, df
 
@@ -234,7 +257,6 @@ def carica_anagrafica(uploaded_file):
 # FUNZIONI GRAFICI ALTAIR (OPZIONI 1, 3, 4, 5)
 # ==========================================
 def grafico_h24_copertura(df_cop_mese, filtro_giorno):
-    """Opzione 1: Confronto Orario H24 (Fabbisogno vs Operatrici Attive)."""
     if filtro_giorno == "Media Mensile (tutti i giorni)":
         df_plot = df_cop_mese.groupby(["Ora", "Fascia"], as_index=False)[["Fabbisogno", "Attivi"]].mean()
         df_plot["Fabbisogno"] = df_plot["Fabbisogno"].round(2)
@@ -275,7 +297,6 @@ def grafico_h24_copertura(df_cop_mese, filtro_giorno):
 
 
 def grafico_radar_capacita(df_cap_mese, nome_mese):
-    """Opzione 3: Radar di Capacità Giornaliera (In Turno vs Riposo vs Ferie/Permessi/Malattia)."""
     df_long = df_cap_mese.melt(
         id_vars=["Giorno_Num", "Giorno_Label"],
         value_vars=["In_Turno", "Riposo", "Assenze_FPM"],
@@ -295,7 +316,7 @@ def grafico_radar_capacita(df_cap_mese, nome_mese):
         range=["#2E86AB", "#B0BEC5", "#E45756"],
     )
 
-    chart = (
+    return (
         alt.Chart(df_long)
         .mark_bar()
         .encode(
@@ -308,11 +329,9 @@ def grafico_radar_capacita(df_cap_mese, nome_mese):
         .properties(height=330, title=f"Radar Capacità Giornaliera — {nome_mese}")
         .interactive()
     )
-    return chart
 
 
 def grafici_mix_efficienza(df_kpi_mesi):
-    """Opzione 4: Efficienza Ore (Utili vs Esubero vs Scoperte) e Mix Contrattuale (FT vs PT)."""
     tot_fabb = int(df_kpi_mesi["Fabbisogno_h"].sum())
     tot_scop = int(df_kpi_mesi["Ore_Scoperte_h"].sum())
     tot_esub = int(df_kpi_mesi["Ore_Esubero_h"].sum())
@@ -368,7 +387,6 @@ def grafici_mix_efficienza(df_kpi_mesi):
 
 
 def grafico_prima_dopo_malattia(df_confronto_giorno, label_giorno):
-    """Opzione 5: Impatto Prima vs Buco Malattia vs Dopo Riparazione su un giorno critico."""
     df_long = df_confronto_giorno.melt(
         id_vars=["Ora", "Fascia"],
         value_vars=["Fabbisogno", "Prima_Malattia", "Con_Buco_Malattia", "Dopo_Riparazione"],
@@ -393,7 +411,7 @@ def grafico_prima_dopo_malattia(df_confronto_giorno, label_giorno):
         range=["#E45756", "#9E9E9E", "#F4A261", "#2A9D8F"],
     )
 
-    chart = (
+    return (
         alt.Chart(df_long)
         .mark_line(strokeWidth=3, point=True)
         .encode(
@@ -410,7 +428,6 @@ def grafico_prima_dopo_malattia(df_confronto_giorno, label_giorno):
         .properties(height=340, title=f"Impatto Malattia e Riparazione — {label_giorno}")
         .interactive()
     )
-    return chart
 
 
 # ==========================================
@@ -462,8 +479,10 @@ def genera_griglia_excel_multimese(operatori, anno_inizio, mese_inizio, num_mesi
             righe = []
             for op in operatori:
                 riga = {"ID": op["id"], "Operatore": op["nome"], "Tipo": op["tipo"]}
-                for label, (_, wd, _) in zip(colonne_date, info_giorni):
-                    if op.get("riposo_fisso") and op.get("riposo_preferito") == GIORNI[wd]:
+                for label, (_, wd, is_fest) in zip(colonne_date, info_giorni):
+                    is_rip_sett = op.get("riposo_fisso") and (GIORNI[wd] in op.get("riposi_fissi_giorni", []))
+                    is_rip_fest = is_fest and op.get("esenzione_festivi", False)
+                    if is_rip_sett or is_rip_fest:
                         riga[label] = "R"
                     else:
                         riga[label] = ""
@@ -546,8 +565,19 @@ def leggi_griglia_compilata(uploaded_file, operatori):
     for foglio in fogli_mesi:
         anno, mese = map(int, foglio.split("-"))
         num_gg = calendar.monthrange(anno, mese)[1]
+        festivi = festivi_italiani(anno)
         df_m = pd.read_excel(uploaded_file, sheet_name=foglio)
         assenze_m = {}
+
+        # Forza anche i vincoli contrattuali dell'anagrafica (riposi fissi ed esenzione festivi)
+        for op in operatori:
+            for d in range(num_gg):
+                dt = datetime.date(anno, mese, d + 1)
+                wd_str = GIORNI[dt.weekday()]
+                if op.get("riposo_fisso") and wd_str in op.get("riposi_fissi_giorni", []):
+                    assenze_m[(op["id"], d)] = "R"
+                elif dt in festivi and op.get("esenzione_festivi", False):
+                    assenze_m[(op["id"], d)] = "R"
 
         for _, r in df_m.iterrows():
             if pd.isna(r["ID"]):
@@ -580,7 +610,7 @@ def esegui_precheck(fogli_mesi, assenze_per_mese, operatori):
             disp_notte = [op for op in ft_notte if (op["id"], d) not in ass]
             data_str = f"{d+1:02d}/{mese:02d}/{anno}"
             if len(disp_notte) == 0:
-                errori.append(f"{data_str}: 0 operatori FT abilitati alla notte disponibili (controlla ferie/riposi).")
+                errori.append(f"{data_str}: 0 operatori FT abilitati alla notte disponibili (controlla ferie/riposi/esenzioni festivi).")
             elif len(disp_notte) == 1:
                 avvisi.append(f"{data_str}: solo 1 FT disponibile per la notte ({disp_notte[0]['nome']}).")
 
@@ -588,7 +618,7 @@ def esegui_precheck(fogli_mesi, assenze_per_mese, operatori):
 
 
 # ==========================================
-# MOTORE MENSILE A CASCATA (OR-TOOLS)
+# MOTORE MENSILE A CASCATA (ROTAZIONE + EQUITÀ)
 # ==========================================
 def risolvi_singolo_mese(
     anno,
@@ -599,9 +629,11 @@ def risolvi_singolo_mese(
     stato_prec,
     notti_cum,
     we_cum,
+    mattine_cum,
+    pomeriggi_cum,
     abilita_serali=True,
-    peso_preferenze=500,
-    peso_equita=3000,
+    peso_rotazione=800,
+    peso_equita=2500,
     tempo_max=20.0,
     is_primo_mese=False,
 ):
@@ -639,7 +671,7 @@ def risolvi_singolo_mese(
     scoperto = {(d, h): model.NewIntVar(0, 50, f"scop_{d}_{h}") for d in range(num_gg) for h in ORE}
     esubero = {(d, h): model.NewIntVar(0, 50, f"esub_{d}_{h}") for d in range(num_gg) for h in ORE}
 
-    penalita_pref = []
+    penalita_rotazione = []
     notti_cum_vars = []
     we_cum_vars = []
 
@@ -649,45 +681,67 @@ def risolvi_singolo_mese(
         lista_t = turni_ft if op["tipo"] == "FT" else turni_pt
         st_op = stato_prec[op_id]
 
+        # Assenze da Excel + Riposi Fissi + Esenzione Festivi
         for d in range(num_gg):
             if (op_id, d) in assenze_mese:
                 model.Add(lavora[(op_id, d)] == 0)
 
+        # Esenzione notte
         if op["esenzione_notte"]:
             for d in range(num_gg):
                 for t_idx, (_, _, _, _, tag, _) in enumerate(lista_t):
                     if tag == "Notte":
                         model.Add(x[(op_id, d, t_idx)] == 0)
 
+        # Continuità riposo 11h dal mese precedente
         if st_op["ora_fine_ieri"] is not None:
             for t_idx, (_, _, inizio, _, _, _) in enumerate(lista_t):
                 if (24 + inizio) - st_op["ora_fine_ieri"] < 11:
                     model.Add(x[(op_id, 0, t_idx)] == 0)
 
+        # Riposo minimo 11h tra giorni consecutivi nel mese
         for d in range(num_gg - 1):
             for t1, (_, _, _, fine1, _, _) in enumerate(lista_t):
                 for t2, (_, _, inizio2, _, _, _) in enumerate(lista_t):
                     if (24 + inizio2) - fine1 < 11:
                         model.Add(x[(op_id, d, t1)] + x[(op_id, d + 1, t2)] <= 1)
 
+        # Finestra mobile 7 giorni: max_giorni lavorati
         storico_6 = [1 if v else 0 for v in st_op["lavorati_ultimi_6gg"][-6:]]
         sequenza_lav = storico_6 + [lavora[(op_id, d)] for d in range(num_gg)]
         for start in range(len(sequenza_lav) - 6):
             model.Add(sum(sequenza_lav[start : start + 7]) <= op["max_giorni"])
 
-        fascia_pref = op["fascia_preferita"]
-        if fascia_pref != "Indifferente":
-            for d in range(num_gg):
-                for t_idx, (_, _, _, _, tag, _) in enumerate(lista_t):
-                    if tag != fascia_pref:
-                        penalita_pref.append(x[(op_id, d, t_idx)] * peso_preferenze)
+        # Rotazione equa individuale tra Mattina e Pomeriggio sul periodo
+        if peso_rotazione > 0:
+            v_matt = model.NewIntVar(0, 200, f"m_cum_{op_id}")
+            v_pom = model.NewIntVar(0, 200, f"p_cum_{op_id}")
+            diff_mp = model.NewIntVar(0, 200, f"diff_mp_{op_id}")
 
-        if op["riposo_preferito"] in GIORNI and not op["riposo_fisso"]:
-            wd_pref = GIORNI.index(op["riposo_preferito"])
-            for d in range(num_gg):
-                if date_mese[d].weekday() == wd_pref and (op_id, d) not in assenze_mese:
-                    penalita_pref.append(lavora[(op_id, d)] * (peso_preferenze * 2))
+            model.Add(
+                v_matt
+                == mattine_cum[op_id]
+                + sum(
+                    x[(op_id, d, t_idx)]
+                    for d in range(num_gg)
+                    for t_idx, (_, _, _, _, tag, _) in enumerate(lista_t)
+                    if tag == "Mattina"
+                )
+            )
+            model.Add(
+                v_pom
+                == pomeriggi_cum[op_id]
+                + sum(
+                    x[(op_id, d, t_idx)]
+                    for d in range(num_gg)
+                    for t_idx, (_, _, _, _, tag, _) in enumerate(lista_t)
+                    if tag == "Pomeriggio"
+                )
+            )
+            model.AddAbsEquality(diff_mp, v_matt - v_pom)
+            penalita_rotazione.append(diff_mp * peso_rotazione)
 
+        # Contatori equità notti (solo FT non esentati)
         if op["tipo"] == "FT" and not op["esenzione_notte"]:
             v_notte = model.NewIntVar(0, 150, f"n_cum_{op_id}")
             model.Add(
@@ -702,12 +756,14 @@ def risolvi_singolo_mese(
             )
             notti_cum_vars.append(v_notte)
 
-        if not (op["riposo_fisso"] and op["riposo_preferito"] in ("Sab", "Dom")):
+        # Contatori equità weekend/festivi (esclude chi ha sia Sab che Dom fissi)
+        rip_gg = set(op.get("riposi_fissi_giorni", [])) if op.get("riposo_fisso") else set()
+        if not ({"Sab", "Dom"}.issubset(rip_gg)):
             v_we = model.NewIntVar(0, 150, f"we_cum_{op_id}")
             model.Add(v_we == we_cum[op_id] + sum(lavora[(op_id, d)] for d in giorni_we_fest))
             we_cum_vars.append(v_we)
 
-    # 3. Vincoli di Equità Cumulativa
+    # 3. Vincoli di Equità Cumulativa (Notti & Weekend)
     penalita_equita_vars = []
     if len(notti_cum_vars) >= 2 and peso_equita > 0:
         max_n = model.NewIntVar(0, 150, "max_notti_cum")
@@ -780,7 +836,7 @@ def risolvi_singolo_mese(
     model.Minimize(
         100_000 * tot_scop
         + sum(costo_cent)
-        + sum(penalita_pref)
+        + sum(penalita_rotazione)
         + sum(penalita_equita_vars)
         + 50 * tot_esub
     )
@@ -797,6 +853,8 @@ def risolvi_singolo_mese(
     nuovo_stato = {}
     nuovi_notti_cum = dict(notti_cum)
     nuovi_we_cum = dict(we_cum)
+    nuovi_mattine_cum = dict(mattine_cum)
+    nuovi_pomeriggi_cum = dict(pomeriggi_cum)
     stats_op = {}
     righe_cal = []
     ore_ft_tot = 0
@@ -807,7 +865,6 @@ def risolvi_singolo_mese(
         for d in range(num_gg)
     ]
 
-    # Contatori giornalieri per Opzione 3 (Radar Capacità)
     in_turno_gg = [0] * num_gg
     riposo_gg = [0] * num_gg
     assenze_fpm_gg = [0] * num_gg
@@ -817,7 +874,7 @@ def risolvi_singolo_mese(
         lista_t = turni_ft if op["tipo"] == "FT" else turni_pt
         riga = {"ID": op_id, "Operatore": op["nome"], "Tipo": op["tipo"]}
 
-        ore_op, notti_op, we_op, ferie_op, riposi_op = 0, 0, 0, 0, 0
+        ore_op, notti_op, we_op, matt_op, pom_op, ferie_op, riposi_op = 0, 0, 0, 0, 0, 0, 0
         lav_giorni = []
         fine_ultimo_gg = None
         notte_ultimo_gg = False
@@ -850,6 +907,10 @@ def risolvi_singolo_mese(
                             ore_pt_tot += durata_h
                         if tag == "Notte":
                             notti_op += 1
+                        elif tag == "Mattina":
+                            matt_op += 1
+                        elif tag == "Pomeriggio":
+                            pom_op += 1
                         if d in giorni_we_fest:
                             we_op += 1
                         if d == num_gg - 1:
@@ -871,6 +932,8 @@ def risolvi_singolo_mese(
 
         nuovi_notti_cum[op_id] += notti_op
         nuovi_we_cum[op_id] += we_op
+        nuovi_mattine_cum[op_id] += matt_op
+        nuovi_pomeriggi_cum[op_id] += pom_op
         nuovo_stato[op_id] = {
             "ora_fine_ieri": fine_ultimo_gg,
             "notte_ieri": notte_ultimo_gg,
@@ -878,13 +941,14 @@ def risolvi_singolo_mese(
         }
         stats_op[op_id] = {
             "Ore": ore_op,
+            "Mattine": matt_op,
+            "Pomeriggi": pom_op,
             "Notti": notti_op,
             "WE_Fest": we_op,
             "Ferie": ferie_op,
             "Riposi": riposi_op,
         }
 
-    # Dati per Opzione 1 (Copertura H24 dettagliata)
     righe_cop_h24 = []
     for d in range(num_gg):
         g_sett_lbl = GIORNI[date_mese[d].weekday()]
@@ -907,7 +971,6 @@ def risolvi_singolo_mese(
                 "Esubero": esub_h,
             })
 
-    # Dati per Opzione 3 (Radar Capacità)
     df_capacita_gg = pd.DataFrame({
         "Giorno_Num": list(range(1, num_gg + 1)),
         "Giorno_Label": colonne_date,
@@ -952,6 +1015,8 @@ def risolvi_singolo_mese(
         "nuovo_stato": nuovo_stato,
         "nuovi_notti_cum": nuovi_notti_cum,
         "nuovi_we_cum": nuovi_we_cum,
+        "nuovi_mattine_cum": nuovi_mattine_cum,
+        "nuovi_pomeriggi_cum": nuovi_pomeriggi_cum,
         "stats_op": stats_op,
     }
 
@@ -984,7 +1049,6 @@ def leggi_piano_pubblicato_mese(uploaded_file, nome_foglio):
 
 
 def calcola_attivi_da_piano(piano_dict, operatori, num_gg, escludi_op_giorni=None):
-    """Calcola la matrice attivi[d][h] a partire da un dizionario {(op_id, d): codice_turno}."""
     attivi = [[0] * 24 for _ in range(num_gg)]
     escludi = escludi_op_giorni or set()
     for op in operatori:
@@ -1061,6 +1125,7 @@ def ripara_emergenza_malattia(
 
         for d in range(num_gg):
             orig = piano_orig.get((op_id, d), "R")
+            dt_curr = date_mese[d]
 
             if d < d_start:
                 if orig in codici_t:
@@ -1074,11 +1139,14 @@ def ripara_emergenza_malattia(
                 model.Add(lavora[(op_id, d)] == 0)
                 continue
 
+            # Vincoli contrattuali inviolabili: Ferie, Permessi, Malattie, Riposi Fissi (Riposo_1/2), Esenzione Festivi
             is_riposo_fisso_gg = (
                 op.get("riposo_fisso", False)
-                and op.get("riposo_preferito") == GIORNI[date_mese[d].weekday()]
+                and (GIORNI[dt_curr.weekday()] in op.get("riposi_fissi_giorni", []))
             )
-            if orig in ("F", "P", "M") or is_riposo_fisso_gg:
+            is_esente_festivo_gg = (dt_curr in festivi) and op.get("esenzione_festivi", False)
+
+            if orig in ("F", "P", "M") or is_riposo_fisso_gg or is_esente_festivo_gg:
                 model.Add(lavora[(op_id, d)] == 0)
                 continue
 
@@ -1228,7 +1296,6 @@ def ripara_emergenza_malattia(
         riga["Weekend/Fest"] = we_op
         righe_cal.append(riga)
 
-    # Dati per Opzione 5 (Grafico Prima vs Buco vs Dopo)
     escludi_mal = {(op_id, d) for op_id in id_malati for d in range(d_start, d_end + 1)}
     att_prima = calcola_attivi_da_piano(piano_orig, operatori, num_gg)
     att_buco = calcola_attivi_da_piano(piano_orig, operatori, num_gg, escludi_op_giorni=escludi_mal)
@@ -1445,7 +1512,7 @@ def esporta_piano_riparato(nome_mese, df_cal, df_modifiche):
 # INTERFACCIA STREAMLIT
 # ==========================================
 st.title("Pianificatore Turni H24 — Workflow Completo")
-st.caption("Generazione Griglia R/F → Ottimizzazione Equa Quadrimestrale → Gestione Emergenze Malattia")
+st.caption("Riposi Contrattuali & Esenzione Festivi → Ottimizzazione & Rotazione Equa → Gestione Malattie")
 
 with st.sidebar:
     st.header("File di Base")
@@ -1456,7 +1523,7 @@ with st.sidebar:
     st.download_button(
         label="Scarica Template Anagrafica",
         data=genera_template_anagrafica(),
-        file_name="template_anagrafica_24op.xlsx",
+        file_name="template_anagrafica_contratti.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
     file_anag = st.file_uploader("2. Anagrafica Operatori", type=["xlsx", "csv"])
@@ -1464,12 +1531,12 @@ with st.sidebar:
     st.divider()
     st.header("Parametri Motore")
     abilita_serali = st.checkbox("Abilita turni serali (S_16_24 / PT_19_24)", value=True)
-    peso_pref = st.slider("Priorità Preferenze Sondaggio", 0, 20, 5)
-    peso_equita = st.slider("Forza Equità Notti & Weekend", 0, 50, 15)
+    peso_rotazione = st.slider("Forza Rotazione Mattina / Pomeriggio", 0, 30, 10)
+    peso_equita = st.slider("Forza Equità Notti & Weekend", 0, 50, 20)
     tempo_mese = st.slider("Tempo max calcolo per mese (sec)", 5, 60, 15)
 
 if file_anag is None:
-    st.info("Carica almeno il file **Anagrafica Operatori** nella barra laterale (oppure scarica il template di esempio da 24 operatori) per iniziare.")
+    st.info("Carica il file **Anagrafica Operatori** nella barra laterale (o scarica il template aggiornato) per iniziare.")
 else:
     try:
         operatori, df_anag_vis = carica_anagrafica(file_anag)
@@ -1484,7 +1551,8 @@ else:
             st.subheader("Prepara il file Excel per la coordinatrice e le operatrici")
             st.write(
                 "Il file generato include le date reali, evidenzia festività e weekend, precompila automaticamente "
-                "i riposi fissi (`R`) dall'Anagrafica e inserisce menu a tendina (`F`, `P`, `R`, `M`) per evitare errori di battitura."
+                "entrambi i riposi fissi contrattuali (`Riposo_1`, `Riposo_2`) e i giorni festivi per chi ha "
+                "`Esenzione_Festivi = Si`, inserendo menu a tendina (`F`, `P`, `R`, `M`) sulle celle libere."
             )
             c1, c2, c3 = st.columns(3)
             anno_in = c1.number_input("Anno di inizio", min_value=2025, max_value=2030, value=2026)
@@ -1534,14 +1602,26 @@ else:
                             for a in avvisi:
                                 st.write(f"- {a}")
                     else:
-                        st.info("Pre-Check superato: copertura notturna compatibile con le ferie inserite.")
+                        st.info("Pre-Check superato: copertura notturna compatibile con riposi, esenzioni festivi e ferie.")
 
                     if st.button("Avvia Ottimizzazione Quadrimestrale", type="primary", disabled=bool(errori)):
                         stato_curr = stato_iniziale
                         notti_cum = {op["id"]: 0 for op in operatori}
                         we_cum = {op["id"]: 0 for op in operatori}
+                        mattine_cum = {op["id"]: 0 for op in operatori}
+                        pomeriggi_cum = {op["id"]: 0 for op in operatori}
                         tot_stats = {
-                            op["id"]: {"Operatore": op["nome"], "Tipo": op["tipo"], "Ore": 0, "Notti": 0, "WE_Fest": 0, "Ferie": 0, "Riposi": 0}
+                            op["id"]: {
+                                "Operatore": op["nome"],
+                                "Tipo": op["tipo"],
+                                "Ore": 0,
+                                "Mattine": 0,
+                                "Pomeriggi": 0,
+                                "Notti": 0,
+                                "WE_Fest": 0,
+                                "Ferie": 0,
+                                "Riposi": 0,
+                            }
                             for op in operatori
                         }
 
@@ -1565,8 +1645,10 @@ else:
                                 stato_prec=stato_curr,
                                 notti_cum=notti_cum,
                                 we_cum=we_cum,
+                                mattine_cum=mattine_cum,
+                                pomeriggi_cum=pomeriggi_cum,
                                 abilita_serali=abilita_serali,
-                                peso_preferenze=peso_pref * 100,
+                                peso_rotazione=peso_rotazione * 100,
                                 peso_equita=peso_equita * 100,
                                 tempo_max=float(tempo_mese),
                                 is_primo_mese=(idx_m == 0),
@@ -1576,7 +1658,7 @@ else:
                                 if st_err == "UNKNOWN":
                                     st.error(
                                         f"Tempo scaduto ({tempo_mese}s) sul mese {foglio}. "
-                                        "Aumenta lo slider 'Tempo max calcolo' o riduci 'Forza Equità'."
+                                        "Aumenta lo slider 'Tempo max calcolo' o riduci i pesi di rotazione/equità."
                                     )
                                 else:
                                     st.error(
@@ -1593,8 +1675,10 @@ else:
                             stato_curr = ris["nuovo_stato"]
                             notti_cum = ris["nuovi_notti_cum"]
                             we_cum = ris["nuovi_we_cum"]
+                            mattine_cum = ris["nuovi_mattine_cum"]
+                            pomeriggi_cum = ris["nuovi_pomeriggi_cum"]
                             for op_id, s_op in ris["stats_op"].items():
-                                for k in ("Ore", "Notti", "WE_Fest", "Ferie", "Riposi"):
+                                for k in ("Ore", "Mattine", "Pomeriggi", "Notti", "WE_Fest", "Ferie", "Riposi"):
                                     tot_stats[op_id][k] += s_op[k]
 
                             barra.progress((idx_m + 1) / len(fogli_mesi))
@@ -1614,7 +1698,6 @@ else:
                                 "excel_out": esporta_piano_definitivo(df_kpi_mesi, df_equita, calendari_mesi),
                             }
 
-                # Visualizzazione risultati persistenti + Dashboard Grafica (Opzioni 1, 3, 4)
                 if "risultati_step2" in st.session_state:
                     res2 = st.session_state["risultati_step2"]
                     df_kpi_mesi = res2["df_kpi_mesi"]
@@ -1647,7 +1730,6 @@ else:
                         type="primary",
                     )
 
-                    # Opzione 4: Mix Contrattuale & Efficienza Ore (sul periodo intero)
                     st.subheader("Analisi Efficienza e Mix Contrattuale (FT vs PT)")
                     ch_eff, ch_mix = grafici_mix_efficienza(df_kpi_mesi)
                     col_g1, col_g2 = st.columns(2)
@@ -1658,7 +1740,6 @@ else:
                     st.subheader("Analisi Dettagliata per Mese")
                     mese_vis = st.selectbox("Seleziona il mese da analizzare:", fogli_ris, key="sel_mese_step2")
 
-                    # Opzione 1: Confronto Orario H24
                     df_cop_sel = coperture_h24_mesi[mese_vis]
                     opzioni_giorno = (
                         ["Media Mensile (tutti i giorni)"]
@@ -1672,14 +1753,12 @@ else:
                     )
                     st.altair_chart(grafico_h24_copertura(df_cop_sel, filtro_g), use_container_width=True)
 
-                    # Opzione 3: Radar di Capacità Giornaliera
                     st.altair_chart(grafico_radar_capacita(capacita_gg_mesi[mese_vis], mese_vis), use_container_width=True)
 
-                    # Tabelle di dettaglio
                     t_cal, t_kpi, t_eq = st.tabs([
                         f"Calendario Turni ({mese_vis})",
                         "Riepilogo Mensile",
-                        "Tabella Equità Operatori",
+                        "Tabella Rotazione & Equità",
                     ])
                     with t_cal:
                         st.dataframe(calendari_mesi[mese_vis], use_container_width=True, hide_index=True)
@@ -1694,7 +1773,7 @@ else:
             st.write(
                 "Carica il **Piano Turni Definitivo (.xlsx)** già pubblicato, indica chi è assente per malattia "
                 "e in quali giorni: il motore congela il passato e ripara eventuali scoperti cambiando il minor numero "
-                "possibile di turni alle colleghe."
+                "possibile di turni alle colleghe (rispettando sempre riposi fissi ed esenzione festivi)."
             )
 
             if file_dim is None:
@@ -1739,12 +1818,11 @@ else:
                                 "Ripara solo emergenze critiche (Notti / Presidio H24)",
                                 "Ripristina copertura 100% (anche picchi diurni)",
                             ],
-                            help="La prima opzione tocca le colleghe solo se resta scoperta una notte o una fascia H24 critica; la seconda copre ogni singola ora di fabbisogno.",
                         )
                         consenti_r = col_opt2.checkbox(
-                            "Consenti di richiamare chi è in Riposo (R) se indispensabile",
+                            "Consenti di richiamare chi è in Riposo non contrattuale (R) se indispensabile",
                             value=True,
-                            help="I riposi fissi contrattuali e le ferie (F) non vengono mai toccati.",
+                            help="I riposi fissi (Riposo_1/2), le ferie (F) e l'esenzione festivi non vengono mai toccati.",
                         )
 
                         if st.button("Calcola Sostituzione Ottimale", type="primary", disabled=(len(nomi_malati) == 0)):
@@ -1771,7 +1849,7 @@ else:
                             if "errore_status" in ris_rip:
                                 st.error(
                                     f"Impossibile trovare una sostituzione valida ({ris_rip['errore_status']}). "
-                                    "Prova ad abilitare il richiamo da Riposo (R) o verifica i vincoli di riposo 11h."
+                                    "Verifica i vincoli di riposo 11h o le esenzioni."
                                 )
                             else:
                                 st.session_state["risultati_step3"] = {
@@ -1800,7 +1878,6 @@ else:
                         type="primary",
                     )
 
-                    # Opzione 5: Grafico Prima vs Buco Malattia vs Dopo Riparazione
                     st.subheader("Impatto Orario: Prima vs Buco Malattia vs Dopo Riparazione")
                     giorni_disp = list(ris_rip["confronto_giorni"].keys())
                     g_mal_sel = st.selectbox("Seleziona il giorno da ispezionare:", giorni_disp, key="sel_giorno_mal")
