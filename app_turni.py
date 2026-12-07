@@ -137,27 +137,29 @@ def lista_mesi(anno_inizio, mese_inizio, num_mesi):
 # PARSING FILE INPUT (FABBISOGNO & ANAGRAFICA)
 # ==========================================
 def genera_template_anagrafica():
-    """Genera il template Excel aggiornato con Riposo_1, Riposo_2 ed Esenzione_Festivi."""
+    """Genera un template Excel neutro di esempio (non vincolante per il calcolo)."""
     dati = [
-        {"ID": 0, "Nome": "Martina", "Tipo": "FT", "Costo_Orario": 15, "Max_Giorni": 5, "Esenzione_Notte": "Si", "Esenzione_Festivi": "No", "Riposo_Fisso": "Si", "Riposo_1": "Martedì", "Riposo_2": "Mercoledì"},
-        {"ID": 1, "Nome": "Elena", "Tipo": "FT", "Costo_Orario": 15, "Max_Giorni": 5, "Esenzione_Notte": "No", "Esenzione_Festivi": "No", "Riposo_Fisso": "Si", "Riposo_1": "Lunedì", "Riposo_2": "Martedì"},
-        {"ID": 2, "Nome": "Jessica", "Tipo": "FT", "Costo_Orario": 15, "Max_Giorni": 5, "Esenzione_Notte": "No", "Esenzione_Festivi": "No", "Riposo_Fisso": "Si", "Riposo_1": "Mercoledì", "Riposo_2": "Giovedì"},
-        {"ID": 3, "Nome": "Laura", "Tipo": "FT", "Costo_Orario": 15, "Max_Giorni": 5, "Esenzione_Notte": "No", "Esenzione_Festivi": "No", "Riposo_Fisso": "Si", "Riposo_1": "Giovedì", "Riposo_2": "Venerdì"},
-        {"ID": 4, "Nome": "Valeria", "Tipo": "FT", "Costo_Orario": 15, "Max_Giorni": 5, "Esenzione_Notte": "No", "Esenzione_Festivi": "No", "Riposo_Fisso": "Si", "Riposo_1": "Giovedì", "Riposo_2": "Venerdì"},
-        {"ID": 5, "Nome": "Olga", "Tipo": "FT", "Costo_Orario": 15, "Max_Giorni": 5, "Esenzione_Notte": "No", "Esenzione_Festivi": "No", "Riposo_Fisso": "Si", "Riposo_1": "Venerdì", "Riposo_2": "Sabato"},
-        {"ID": 6, "Nome": "Elisa", "Tipo": "FT", "Costo_Orario": 15, "Max_Giorni": 5, "Esenzione_Notte": "No", "Esenzione_Festivi": "No", "Riposo_Fisso": "Si", "Riposo_1": "Martedì", "Riposo_2": "Mercoledì"},
-        {"ID": 7, "Nome": "Monica", "Tipo": "FT", "Costo_Orario": 15, "Max_Giorni": 5, "Esenzione_Notte": "Si", "Esenzione_Festivi": "Si", "Riposo_Fisso": "Si", "Riposo_1": "Sabato", "Riposo_2": "Domenica"},
-        {"ID": 8, "Nome": "Monia", "Tipo": "FT", "Costo_Orario": 15, "Max_Giorni": 5, "Esenzione_Notte": "Si", "Esenzione_Festivi": "Si", "Riposo_Fisso": "Si", "Riposo_1": "Sabato", "Riposo_2": "Domenica"},
-        {"ID": 9, "Nome": "Manuela", "Tipo": "PT", "Costo_Orario": 13, "Max_Giorni": 5, "Esenzione_Notte": "Si", "Esenzione_Festivi": "No", "Riposo_Fisso": "Si", "Riposo_1": "Lunedì", "Riposo_2": "Martedì"},
-        {"ID": 10, "Nome": "Rita", "Tipo": "PT", "Costo_Orario": 13, "Max_Giorni": 5, "Esenzione_Notte": "Si", "Esenzione_Festivi": "No", "Riposo_Fisso": "Si", "Riposo_1": "Giovedì", "Riposo_2": "Venerdì"},
-        {"ID": 11, "Nome": "Viviana", "Tipo": "PT", "Costo_Orario": 13, "Max_Giorni": 5, "Esenzione_Notte": "Si", "Esenzione_Festivi": "No", "Riposo_Fisso": "Si", "Riposo_1": "Mercoledì", "Riposo_2": "Giovedì"},
-        {"ID": 12, "Nome": "Nicole", "Tipo": "PT", "Costo_Orario": 13, "Max_Giorni": 5, "Esenzione_Notte": "Si", "Esenzione_Festivi": "No", "Riposo_Fisso": "Si", "Riposo_1": "Domenica", "Riposo_2": "Lunedì"},
-        {"ID": 13, "Nome": "Eva", "Tipo": "PT", "Costo_Orario": 13, "Max_Giorni": 5, "Esenzione_Notte": "Si", "Esenzione_Festivi": "No", "Riposo_Fisso": "Si", "Riposo_1": "Martedì", "Riposo_2": "Mercoledì"},
-        {"ID": 14, "Nome": "Simona", "Tipo": "PT", "Costo_Orario": 13, "Max_Giorni": 5, "Esenzione_Notte": "Si", "Esenzione_Festivi": "Si", "Riposo_Fisso": "Si", "Riposo_1": "Sabato", "Riposo_2": "Domenica"},
+        {"ID": 0, "Nome": "Operatore_01", "Tipo": "FT", "Costo_Orario": 15.0, "Max_Giorni": 5, "Esenzione_Notte": "No", "Esenzione_Festivi": "No", "Riposo_Fisso": "Si", "Riposo_1": "Lunedì", "Riposo_2": "Martedì"},
+        {"ID": 1, "Nome": "Operatore_02", "Tipo": "FT", "Costo_Orario": 15.0, "Max_Giorni": 5, "Esenzione_Notte": "Si", "Esenzione_Festivi": "Si", "Riposo_Fisso": "Si", "Riposo_1": "Sabato", "Riposo_2": "Domenica"},
+        {"ID": 2, "Nome": "Operatore_03", "Tipo": "PT", "Costo_Orario": 13.0, "Max_Giorni": 5, "Esenzione_Notte": "Si", "Esenzione_Festivi": "No", "Riposo_Fisso": "No", "Riposo_1": "", "Riposo_2": ""},
     ]
     buffer = io.BytesIO()
     with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
-        pd.DataFrame(dati).to_excel(writer, sheet_name="Anagrafica", index=False)
+        df_t = pd.DataFrame(dati)
+        df_t.to_excel(writer, sheet_name="Anagrafica", index=False)
+        ws = writer.sheets["Anagrafica"]
+        for c_idx in range(1, ws.max_column + 1):
+            ws.column_dimensions[get_column_letter(c_idx)].width = 18
+
+        dv_tipo = DataValidation(type="list", formula1='"FT,PT"', allow_blank=False)
+        dv_si_no = DataValidation(type="list", formula1='"Si,No"', allow_blank=False)
+        dv_gg = DataValidation(type="list", formula1='"Lunedì,Martedì,Mercoledì,Giovedì,Venerdì,Sabato,Domenica"', allow_blank=True)
+        ws.add_data_validation(dv_tipo)
+        ws.add_data_validation(dv_si_no)
+        ws.add_data_validation(dv_gg)
+        dv_tipo.add("C2:C100")
+        dv_si_no.add("F2:H100")
+        dv_gg.add("I2:J100")
     return buffer.getvalue()
 
 
@@ -213,7 +215,7 @@ def normalizza_giorno_it(val):
 
 
 def carica_anagrafica(uploaded_file):
-    """Legge l'anagrafica con supporto a Riposo_1, Riposo_2, Esenzione_Notte ed Esenzione_Festivi."""
+    """Legge dinamicamente qualsiasi file Anagrafica caricato dall'utente (N righe qualsiasi)."""
     if uploaded_file.name.lower().endswith(".csv"):
         df = pd.read_csv(uploaded_file)
     else:
@@ -569,7 +571,6 @@ def leggi_griglia_compilata(uploaded_file, operatori):
         df_m = pd.read_excel(uploaded_file, sheet_name=foglio)
         assenze_m = {}
 
-        # Forza anche i vincoli contrattuali dell'anagrafica (riposi fissi ed esenzione festivi)
         for op in operatori:
             for d in range(num_gg):
                 dt = datetime.date(anno, mese, d + 1)
@@ -681,38 +682,32 @@ def risolvi_singolo_mese(
         lista_t = turni_ft if op["tipo"] == "FT" else turni_pt
         st_op = stato_prec[op_id]
 
-        # Assenze da Excel + Riposi Fissi + Esenzione Festivi
         for d in range(num_gg):
             if (op_id, d) in assenze_mese:
                 model.Add(lavora[(op_id, d)] == 0)
 
-        # Esenzione notte
         if op["esenzione_notte"]:
             for d in range(num_gg):
                 for t_idx, (_, _, _, _, tag, _) in enumerate(lista_t):
                     if tag == "Notte":
                         model.Add(x[(op_id, d, t_idx)] == 0)
 
-        # Continuità riposo 11h dal mese precedente
         if st_op["ora_fine_ieri"] is not None:
             for t_idx, (_, _, inizio, _, _, _) in enumerate(lista_t):
                 if (24 + inizio) - st_op["ora_fine_ieri"] < 11:
                     model.Add(x[(op_id, 0, t_idx)] == 0)
 
-        # Riposo minimo 11h tra giorni consecutivi nel mese
         for d in range(num_gg - 1):
             for t1, (_, _, _, fine1, _, _) in enumerate(lista_t):
                 for t2, (_, _, inizio2, _, _, _) in enumerate(lista_t):
                     if (24 + inizio2) - fine1 < 11:
                         model.Add(x[(op_id, d, t1)] + x[(op_id, d + 1, t2)] <= 1)
 
-        # Finestra mobile 7 giorni: max_giorni lavorati
         storico_6 = [1 if v else 0 for v in st_op["lavorati_ultimi_6gg"][-6:]]
         sequenza_lav = storico_6 + [lavora[(op_id, d)] for d in range(num_gg)]
         for start in range(len(sequenza_lav) - 6):
             model.Add(sum(sequenza_lav[start : start + 7]) <= op["max_giorni"])
 
-        # Rotazione equa individuale tra Mattina e Pomeriggio sul periodo
         if peso_rotazione > 0:
             v_matt = model.NewIntVar(0, 200, f"m_cum_{op_id}")
             v_pom = model.NewIntVar(0, 200, f"p_cum_{op_id}")
@@ -741,7 +736,6 @@ def risolvi_singolo_mese(
             model.AddAbsEquality(diff_mp, v_matt - v_pom)
             penalita_rotazione.append(diff_mp * peso_rotazione)
 
-        # Contatori equità notti (solo FT non esentati)
         if op["tipo"] == "FT" and not op["esenzione_notte"]:
             v_notte = model.NewIntVar(0, 150, f"n_cum_{op_id}")
             model.Add(
@@ -756,7 +750,6 @@ def risolvi_singolo_mese(
             )
             notti_cum_vars.append(v_notte)
 
-        # Contatori equità weekend/festivi (esclude chi ha sia Sab che Dom fissi)
         rip_gg = set(op.get("riposi_fissi_giorni", [])) if op.get("riposo_fisso") else set()
         if not ({"Sab", "Dom"}.issubset(rip_gg)):
             v_we = model.NewIntVar(0, 150, f"we_cum_{op_id}")
@@ -1139,7 +1132,6 @@ def ripara_emergenza_malattia(
                 model.Add(lavora[(op_id, d)] == 0)
                 continue
 
-            # Vincoli contrattuali inviolabili: Ferie, Permessi, Malattie, Riposi Fissi (Riposo_1/2), Esenzione Festivi
             is_riposo_fisso_gg = (
                 op.get("riposo_fisso", False)
                 and (GIORNI[dt_curr.weekday()] in op.get("riposi_fissi_giorni", []))
@@ -1331,8 +1323,87 @@ def ripara_emergenza_malattia(
 
 
 # ==========================================
-# ESPORTAZIONE EXCEL FORMATTATO PER L'AZIENDA
+# ESPORTAZIONE EXCEL FORMATTATO + LEGENDA TURNI
 # ==========================================
+def scrivi_foglio_legenda_turni(writer):
+    """Crea il foglio 'Legenda_Turni' chiaro e colorato per le operatrici."""
+    bordo_sottile = Side(border_style="thin", color="BFBFBF")
+    bordo = Border(left=bordo_sottile, right=bordo_sottile, top=bordo_sottile, bottom=bordo_sottile)
+
+    fill_header = PatternFill("solid", fgColor="1F4E78")
+    fill_mattina = PatternFill("solid", fgColor="DDEBF7")
+    fill_pomeriggio = PatternFill("solid", fgColor="FFF2CC")
+    fill_notte = PatternFill("solid", fgColor="203764")
+    fill_ferie = PatternFill("solid", fgColor="F8CBAD")
+    fill_riposo = PatternFill("solid", fgColor="F2F2F2")
+    fill_malattia = PatternFill("solid", fgColor="F4CCCC")
+    fill_permesso = PatternFill("solid", fgColor="E2EFDA")
+
+    font_header = Font(bold=True, color="FFFFFF", size=10)
+    font_notte = Font(bold=True, color="FFFFFF", size=10)
+    font_riposo = Font(bold=True, color="808080", size=10)
+    font_bold = Font(bold=True, color="000000", size=10)
+    font_normale = Font(color="000000", size=10)
+
+    righe_legenda = [
+        {"Codice_Tabellone": "06-14", "Fascia": "Mattina", "Contratto": "Full-Time (8h)", "Orario_Inizio": "06:00", "Orario_Fine": "14:00", "Descrizione": "Turno mattina anticipato"},
+        {"Codice_Tabellone": "07-15", "Fascia": "Mattina", "Contratto": "Full-Time (8h)", "Orario_Inizio": "07:00", "Orario_Fine": "15:00", "Descrizione": "Turno mattina intermedio"},
+        {"Codice_Tabellone": "08-16", "Fascia": "Mattina", "Contratto": "Full-Time (8h)", "Orario_Inizio": "08:00", "Orario_Fine": "16:00", "Descrizione": "Turno centrale mattutino"},
+        {"Codice_Tabellone": "09-17", "Fascia": "Mattina", "Contratto": "Full-Time (8h)", "Orario_Inizio": "09:00", "Orario_Fine": "17:00", "Descrizione": "Turno centrale copertura picco"},
+        {"Codice_Tabellone": "08-13", "Fascia": "Mattina", "Contratto": "Part-Time (5h)", "Orario_Inizio": "08:00", "Orario_Fine": "13:00", "Descrizione": "Turno Part-Time mattina"},
+        {"Codice_Tabellone": "14-22", "Fascia": "Pomeriggio", "Contratto": "Full-Time (8h)", "Orario_Inizio": "14:00", "Orario_Fine": "22:00", "Descrizione": "Turno pomeriggio standard"},
+        {"Codice_Tabellone": "16-24", "Fascia": "Pomeriggio / Sera", "Contratto": "Full-Time (8h)", "Orario_Inizio": "16:00", "Orario_Fine": "24:00", "Descrizione": "Turno serale fino a mezzanotte"},
+        {"Codice_Tabellone": "15-20", "Fascia": "Pomeriggio", "Contratto": "Part-Time (5h)", "Orario_Inizio": "15:00", "Orario_Fine": "20:00", "Descrizione": "Turno Part-Time pomeriggio"},
+        {"Codice_Tabellone": "19-24", "Fascia": "Pomeriggio / Sera", "Contratto": "Part-Time (5h)", "Orario_Inizio": "19:00", "Orario_Fine": "24:00", "Descrizione": "Turno Part-Time serale"},
+        {"Codice_Tabellone": "22-06", "Fascia": "Notte", "Contratto": "Full-Time (8h)", "Orario_Inizio": "22:00", "Orario_Fine": "06:00 (+1g)", "Descrizione": "Presidio notturno H24 (1 operatrice dopo le 24:00)"},
+        {"Codice_Tabellone": "R", "Fascia": "Assenza / Riposo", "Contratto": "Tutti", "Orario_Inizio": "-", "Orario_Fine": "-", "Descrizione": "Riposo settimanale o esenzione festività"},
+        {"Codice_Tabellone": "F", "Fascia": "Assenza / Riposo", "Contratto": "Tutti", "Orario_Inizio": "-", "Orario_Fine": "-", "Descrizione": "Ferie approvate"},
+        {"Codice_Tabellone": "P", "Fascia": "Assenza / Riposo", "Contratto": "Tutti", "Orario_Inizio": "-", "Orario_Fine": "-", "Descrizione": "Permesso"},
+        {"Codice_Tabellone": "M", "Fascia": "Assenza / Riposo", "Contratto": "Tutti", "Orario_Inizio": "-", "Orario_Fine": "-", "Descrizione": "Malattia"},
+    ]
+
+    df_leg = pd.DataFrame(righe_legenda)
+    df_leg.to_excel(writer, sheet_name="Legenda_Turni", index=False)
+    ws = writer.sheets["Legenda_Turni"]
+    ws.row_dimensions[1].height = 24
+
+    larghezze = [18, 20, 18, 15, 16, 48]
+    for c_idx, w in enumerate(larghezze, start=1):
+        cell = ws.cell(1, c_idx)
+        cell.fill = fill_header
+        cell.font = font_header
+        cell.border = bordo
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+        ws.column_dimensions[get_column_letter(c_idx)].width = w
+
+    for r_idx in range(2, ws.max_row + 1):
+        ws.row_dimensions[r_idx].height = 20
+        cod_val = str(ws.cell(r_idx, 1).value).strip()
+        for c_idx in range(1, ws.max_column + 1):
+            cell = ws.cell(r_idx, c_idx)
+            cell.border = bordo
+            cell.alignment = Alignment(horizontal="left" if c_idx == 6 else "center", vertical="center")
+            cell.font = font_bold if c_idx == 1 else font_normale
+
+            if c_idx == 1:
+                if cod_val == "22-06":
+                    cell.fill = fill_notte
+                    cell.font = font_notte
+                elif cod_val in ("06-14", "07-15", "08-16", "09-17", "08-13"):
+                    cell.fill = fill_mattina
+                elif cod_val in ("14-22", "16-24", "15-20", "19-24"):
+                    cell.fill = fill_pomeriggio
+                elif cod_val == "R":
+                    cell.fill = fill_riposo
+                    cell.font = font_riposo
+                elif cod_val == "F":
+                    cell.fill = fill_ferie
+                elif cod_val == "M":
+                    cell.fill = fill_malattia
+                elif cod_val == "P":
+                    cell.fill = fill_permesso
+
+
 def scrivi_foglio_turni_formattato(writer, nome_foglio, df_cal):
     colonne_fisse = {"ID", "Operatore", "Tipo", "Ore_Mese", "Notti", "Weekend/Fest"}
 
@@ -1478,6 +1549,9 @@ def esporta_piano_definitivo(df_kpi_mesi, df_equita, calendari_mesi):
         for nome_mese, df_cal in calendari_mesi.items():
             scrivi_foglio_turni_formattato(writer, f"Turni_{nome_mese}", df_cal)
 
+        # Foglio finale con legenda completa dei turni e dei codici assenza
+        scrivi_foglio_legenda_turni(writer)
+
     return buffer.getvalue()
 
 
@@ -1505,6 +1579,8 @@ def esporta_piano_riparato(nome_mese, df_cal, df_modifiche):
                 c.border = bordo
                 c.alignment = Alignment(horizontal="center", vertical="center")
 
+        scrivi_foglio_legenda_turni(writer)
+
     return buffer.getvalue()
 
 
@@ -1521,10 +1597,11 @@ with st.sidebar:
 
     st.divider()
     st.download_button(
-        label="Scarica Template Anagrafica",
+        label="Scarica Template Vuoto Anagrafica",
         data=genera_template_anagrafica(),
-        file_name="template_anagrafica_contratti.xlsx",
+        file_name="template_anagrafica_vuoto.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        help="Scarica un modello Excel già impostato con i menu a tendina per inserire liberamente il tuo organico.",
     )
     file_anag = st.file_uploader("2. Anagrafica Operatori", type=["xlsx", "csv"])
 
@@ -1536,7 +1613,7 @@ with st.sidebar:
     tempo_mese = st.slider("Tempo max calcolo per mese (sec)", 5, 60, 15)
 
 if file_anag is None:
-    st.info("Carica il file **Anagrafica Operatori** nella barra laterale (o scarica il template aggiornato) per iniziare.")
+    st.info("Carica il file **Anagrafica Operatori** nella barra laterale (oppure scarica il template vuoto per compilarlo) per iniziare.")
 else:
     try:
         operatori, df_anag_vis = carica_anagrafica(file_anag)
@@ -1550,9 +1627,10 @@ else:
         with tab1:
             st.subheader("Prepara il file Excel per la coordinatrice e le operatrici")
             st.write(
-                "Il file generato include le date reali, evidenzia festività e weekend, precompila automaticamente "
-                "entrambi i riposi fissi contrattuali (`Riposo_1`, `Riposo_2`) e i giorni festivi per chi ha "
-                "`Esenzione_Festivi = Si`, inserendo menu a tendina (`F`, `P`, `R`, `M`) sulle celle libere."
+                f"Organico rilevato dal tuo file: **{len(operatori)} operatrici** "
+                f"({sum(1 for op in operatori if op['tipo'] == 'FT')} FT, "
+                f"{sum(1 for op in operatori if op['tipo'] == 'PT')} PT). "
+                "La griglia generata precompila automaticamente i riposi fissi (`Riposo_1`, `Riposo_2`) e le esenzioni festivi."
             )
             c1, c2, c3 = st.columns(3)
             anno_in = c1.number_input("Anno di inizio", min_value=2025, max_value=2030, value=2026)
@@ -1722,14 +1800,6 @@ else:
                     m4.metric("Costo Totale", f"€ {tot_costo:,.2f}")
                     m5.metric("Mesi Pianificati", f"{len(fogli_ris)}")
 
-                    st.download_button(
-                        label="Scarica Piano Turni Definitivo (.xlsx)",
-                        data=res2["excel_out"],
-                        file_name=f"Piano_Turni_{fogli_ris[0]}_to_{fogli_ris[-1]}.xlsx",
-                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        type="primary",
-                    )
-
                     st.subheader("Analisi Efficienza e Mix Contrattuale (FT vs PT)")
                     ch_eff, ch_mix = grafici_mix_efficienza(df_kpi_mesi)
                     col_g1, col_g2 = st.columns(2)
@@ -1766,6 +1836,16 @@ else:
                         st.dataframe(df_kpi_mesi, use_container_width=True, hide_index=True)
                     with t_eq:
                         st.dataframe(df_equita, use_container_width=True, hide_index=True)
+
+                    st.divider()
+                    st.download_button(
+                        label="Scarica Piano Turni Definitivo (.xlsx)",
+                        data=res2["excel_out"],
+                        file_name=f"Piano_Turni_{fogli_ris[0]}_to_{fogli_ris[-1]}.xlsx",
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        type="primary",
+                        use_container_width=True,
+                    )
 
         # --- TAB 3: EMERGENZA MALATTIA (SHIFT REPAIR + OPZIONE 5) ---
         with tab3:
@@ -1870,14 +1950,6 @@ else:
                     k3.metric("Turni Modificati", f"{ris_rip['n_modifiche_colleghe']}")
                     k4.metric("Ore Scoperte Residue", f"{ris_rip['ore_scoperte_residue']} h")
 
-                    st.download_button(
-                        label=f"Scarica Piano Riparato {nome_mese_r} (.xlsx)",
-                        data=res3["excel_rip"],
-                        file_name=f"Piano_Riparato_{nome_mese_r}.xlsx",
-                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        type="primary",
-                    )
-
                     st.subheader("Impatto Orario: Prima vs Buco Malattia vs Dopo Riparazione")
                     giorni_disp = list(ris_rip["confronto_giorni"].keys())
                     g_mal_sel = st.selectbox("Seleziona il giorno da ispezionare:", giorni_disp, key="sel_giorno_mal")
@@ -1894,6 +1966,16 @@ else:
 
                     st.subheader(f"Tabellone Aggiornato ({nome_mese_r})")
                     st.dataframe(ris_rip["df_cal"], use_container_width=True, hide_index=True)
+
+                    st.divider()
+                    st.download_button(
+                        label=f"Scarica Piano Riparato {nome_mese_r} (.xlsx)",
+                        data=res3["excel_rip"],
+                        file_name=f"Piano_Riparato_{nome_mese_r}.xlsx",
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        type="primary",
+                        use_container_width=True,
+                    )
 
     except Exception as e:
         st.error(f"Errore: {e}")
