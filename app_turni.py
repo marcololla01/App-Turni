@@ -275,27 +275,43 @@ def grafico_h24_copertura(df_cop_mese, filtro_giorno):
         df_plot = df_cop_mese[df_cop_mese["Giorno_Label"] == filtro_giorno].copy()
         titolo = f"Giorno {filtro_giorno} — Fabbisogno vs Attivi H24"
 
-    barre_attivi = (
+    df_long = df_plot.melt(
+        id_vars=["Ora", "Fascia"],
+        value_vars=["Fabbisogno", "Attivi"],
+        var_name="Serie",
+        value_name="Operatrici",
+    )
+    df_long["Serie"] = df_long["Serie"].map({
+        "Fabbisogno": "Fabbisogno Ideale",
+        "Attivi": "Operatrici Attive",
+    })
+
+    scala_colori = alt.Scale(
+        domain=["Fabbisogno Ideale", "Operatrici Attive"],
+        range=["#E45756", "#4C78A8"],
+    )
+
+    area_attivi = (
         alt.Chart(df_plot)
-        .mark_bar(color="#4C78A8", opacity=0.82, cornerRadiusTopLeft=3, cornerRadiusTopRight=3)
+        .mark_area(color="#4C78A8", opacity=0.18)
         .encode(
             x=alt.X("Fascia:N", sort=ETICHETTE_ORE, title="Fascia Oraria"),
             y=alt.Y("Attivi:Q", title="Numero Operatrici"),
-            tooltip=["Fascia", "Attivi", "Fabbisogno"],
         )
     )
 
-    linea_fabb = (
-        alt.Chart(df_plot)
-        .mark_line(color="#E45756", strokeWidth=3, point=alt.OverlayMarkDef(color="#E45756", size=55))
+    linee = (
+        alt.Chart(df_long)
+        .mark_line(strokeWidth=3, point=True)
         .encode(
-            x=alt.X("Fascia:N", sort=ETICHETTE_ORE),
-            y=alt.Y("Fabbisogno:Q"),
-            tooltip=["Fascia", "Fabbisogno", "Attivi"],
+            x=alt.X("Fascia:N", sort=ETICHETTE_ORE, title="Fascia Oraria"),
+            y=alt.Y("Operatrici:Q", title="Numero Operatrici"),
+            color=alt.Color("Serie:N", scale=scala_colori, title="Curva"),
+            tooltip=["Fascia", "Serie", "Operatrici"],
         )
     )
 
-    return (barre_attivi + linea_fabb).properties(height=340, title=titolo).interactive()
+    return (area_attivi + linee).properties(height=340, title=titolo).interactive()
 
 
 def grafico_radar_capacita(df_cap_mese, nome_mese):
@@ -633,6 +649,7 @@ def risolvi_singolo_mese(
     mattine_cum,
     pomeriggi_cum,
     abilita_serali=True,
+    serali_solo_ven_sab=False,
     peso_rotazione=800,
     peso_equita=2500,
     tempo_max=20.0,
@@ -642,8 +659,9 @@ def risolvi_singolo_mese(
     num_gg = calendar.monthrange(anno, mese)[1]
     festivi = festivi_italiani(anno)
 
-    turni_ft = TURNI_FT_BASE + ([TURNO_FT_SERA] if abilita_serali else [])
-    turni_pt = TURNI_PT_BASE + ([TURNO_PT_SERA] if abilita_serali else [])
+    includi_serali = abilita_serali or serali_solo_ven_sab
+    turni_ft = TURNI_FT_BASE + ([TURNO_FT_SERA] if includi_serali else [])
+    turni_pt = TURNI_PT_BASE + ([TURNO_PT_SERA] if includi_serali else [])
 
     fabb_mese = []
     giorni_we_fest = []
@@ -685,6 +703,12 @@ def risolvi_singolo_mese(
         for d in range(num_gg):
             if (op_id, d) in assenze_mese:
                 model.Add(lavora[(op_id, d)] == 0)
+
+            # Vincolo serali solo Venerdì (4) e Sabato (5) quando attivo
+            if serali_solo_ven_sab and date_mese[d].weekday() not in (4, 5):
+                for t_idx, (cod, _, _, _, _, _) in enumerate(lista_t):
+                    if cod in ("S_16_24", "PT_19_24"):
+                        model.Add(x[(op_id, d, t_idx)] == 0)
 
         if op["esenzione_notte"]:
             for d in range(num_gg):
@@ -1070,14 +1094,16 @@ def ripara_emergenza_malattia(
     modalita_riparazione="solo_critiche",
     consenti_richiamo_riposo=True,
     abilita_serali=True,
+    serali_solo_ven_sab=False,
     tempo_max=15.0,
 ):
     model = cp_model.CpModel()
     num_gg = len(colonne_date)
     festivi = festivi_italiani(anno)
 
-    turni_ft = TURNI_FT_BASE + ([TURNO_FT_SERA] if abilita_serali else [])
-    turni_pt = TURNI_PT_BASE + ([TURNO_PT_SERA] if abilita_serali else [])
+    includi_serali = abilita_serali or serali_solo_ven_sab
+    turni_ft = TURNI_FT_BASE + ([TURNO_FT_SERA] if includi_serali else [])
+    turni_pt = TURNI_PT_BASE + ([TURNO_PT_SERA] if includi_serali else [])
 
     fabb_mese = []
     giorni_we_fest = []
@@ -1145,6 +1171,12 @@ def ripara_emergenza_malattia(
             if orig == "R" and not consenti_richiamo_riposo:
                 model.Add(lavora[(op_id, d)] == 0)
                 continue
+
+            # Vincolo serali solo Venerdì (4) e Sabato (5) sui giorni futuri
+            if serali_solo_ven_sab and dt_curr.weekday() not in (4, 5):
+                for t_idx, (cod, _, _, _, _, _) in enumerate(lista_t):
+                    if cod in ("S_16_24", "PT_19_24"):
+                        model.Add(x[(op_id, d, t_idx)] == 0)
 
             if orig in codici_t:
                 idx_orig = codici_t.index(orig)
@@ -1549,7 +1581,6 @@ def esporta_piano_definitivo(df_kpi_mesi, df_equita, calendari_mesi):
         for nome_mese, df_cal in calendari_mesi.items():
             scrivi_foglio_turni_formattato(writer, f"Turni_{nome_mese}", df_cal)
 
-        # Foglio finale con legenda completa dei turni e dei codici assenza
         scrivi_foglio_legenda_turni(writer)
 
     return buffer.getvalue()
@@ -1607,10 +1638,23 @@ with st.sidebar:
 
     st.divider()
     st.header("Parametri Motore")
-    abilita_serali = st.checkbox("Abilita turni serali (S_16_24 / PT_19_24)", value=True)
+    abilita_serali = st.checkbox("Abilita turni serali (S_16_24 / PT_19_24) tutti i giorni", value=True)
+    serali_ven_sab_medio = st.checkbox(
+        "Attiva serali (S_16_24 / PT_19_24) solo Ven e Sab (Scenario Medio)",
+        value=False,
+        help="Quando lo Scenario Fabbisogno è 'Medio', limita i turni serali S_16_24 e PT_19_24 esclusivamente a Venerdì e Sabato (bloccandoli Lun–Gio e Dom).",
+    )
     peso_rotazione = st.slider("Forza Rotazione Mattina / Pomeriggio", 0, 30, 10)
     peso_equita = st.slider("Forza Equità Notti & Weekend", 0, 50, 20)
     tempo_mese = st.slider("Tempo max calcolo per mese (sec)", 5, 60, 15)
+
+# Risoluzione logica turni serali in base allo scenario selezionato
+if scenario_fabb == "Medio" and serali_ven_sab_medio:
+    usa_serali_eff = True
+    serali_solo_ven_sab_eff = True
+else:
+    usa_serali_eff = abilita_serali
+    serali_solo_ven_sab_eff = False
 
 if file_anag is None:
     st.info("Carica il file **Anagrafica Operatori** nella barra laterale (oppure scarica il template vuoto per compilarlo) per iniziare.")
@@ -1659,6 +1703,9 @@ else:
             else:
                 sc_key = "Medio" if scenario_fabb == "Medio" else "P80"
                 fabb_sett, _ = carica_matrice_7x24(file_dim, scenario=sc_key)
+
+                if serali_solo_ven_sab_eff:
+                    st.info("Modalità serali attiva: **S_16_24** e **PT_19_24** consentiti solo **Venerdì e Sabato** (Scenario Medio).")
 
                 file_griglia = st.file_uploader(
                     "Carica il file Griglia_Ferie_Riposi compilato (.xlsx)",
@@ -1725,7 +1772,8 @@ else:
                                 we_cum=we_cum,
                                 mattine_cum=mattine_cum,
                                 pomeriggi_cum=pomeriggi_cum,
-                                abilita_serali=abilita_serali,
+                                abilita_serali=usa_serali_eff,
+                                serali_solo_ven_sab=serali_solo_ven_sab_eff,
                                 peso_rotazione=peso_rotazione * 100,
                                 peso_equita=peso_equita * 100,
                                 tempo_max=float(tempo_mese),
@@ -1793,189 +1841,4 @@ else:
                     cop_glob = round(((tot_fabb - tot_scop) / max(1, tot_fabb)) * 100, 1)
                     eff_glob = round(((tot_fabb - tot_scop) / max(1, tot_lav)) * 100, 1)
 
-                    m1, m2, m3, m4, m5 = st.columns(5)
-                    m1.metric("Copertura Globale", f"{cop_glob}%")
-                    m2.metric("Efficienza Ore", f"{eff_glob}%")
-                    m3.metric("Ore Scoperte", f"{tot_scop} h")
-                    m4.metric("Costo Totale", f"€ {tot_costo:,.2f}")
-                    m5.metric("Mesi Pianificati", f"{len(fogli_ris)}")
-
-                    st.subheader("Analisi Efficienza e Mix Contrattuale (FT vs PT)")
-                    ch_eff, ch_mix = grafici_mix_efficienza(df_kpi_mesi)
-                    col_g1, col_g2 = st.columns(2)
-                    col_g1.altair_chart(ch_eff, use_container_width=True)
-                    col_g2.altair_chart(ch_mix, use_container_width=True)
-
-                    st.divider()
-                    st.subheader("Analisi Dettagliata per Mese")
-                    mese_vis = st.selectbox("Seleziona il mese da analizzare:", fogli_ris, key="sel_mese_step2")
-
-                    df_cop_sel = coperture_h24_mesi[mese_vis]
-                    opzioni_giorno = (
-                        ["Media Mensile (tutti i giorni)"]
-                        + [f"Media {g}" for g in GIORNI]
-                        + df_cop_sel["Giorno_Label"].unique().tolist()
-                    )
-                    filtro_g = st.selectbox(
-                        "Filtra curva H24 (Fabbisogno in rosso vs Operatrici attive in blu):",
-                        opzioni_giorno,
-                        key="sel_giorno_h24",
-                    )
-                    st.altair_chart(grafico_h24_copertura(df_cop_sel, filtro_g), use_container_width=True)
-
-                    st.altair_chart(grafico_radar_capacita(capacita_gg_mesi[mese_vis], mese_vis), use_container_width=True)
-
-                    t_cal, t_kpi, t_eq = st.tabs([
-                        f"Calendario Turni ({mese_vis})",
-                        "Riepilogo Mensile",
-                        "Tabella Rotazione & Equità",
-                    ])
-                    with t_cal:
-                        st.dataframe(calendari_mesi[mese_vis], use_container_width=True, hide_index=True)
-                    with t_kpi:
-                        st.dataframe(df_kpi_mesi, use_container_width=True, hide_index=True)
-                    with t_eq:
-                        st.dataframe(df_equita, use_container_width=True, hide_index=True)
-
-                    st.divider()
-                    st.download_button(
-                        label="Scarica Piano Turni Definitivo (.xlsx)",
-                        data=res2["excel_out"],
-                        file_name=f"Piano_Turni_{fogli_ris[0]}_to_{fogli_ris[-1]}.xlsx",
-                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        type="primary",
-                        use_container_width=True,
-                    )
-
-        # --- TAB 3: EMERGENZA MALATTIA (SHIFT REPAIR + OPZIONE 5) ---
-        with tab3:
-            st.subheader("Gestione Emergenze Malattia (Ripianificazione a Minima Perturbazione)")
-            st.write(
-                "Carica il **Piano Turni Definitivo (.xlsx)** già pubblicato, indica chi è assente per malattia "
-                "e in quali giorni: il motore congela il passato e ripara eventuali scoperti cambiando il minor numero "
-                "possibile di turni alle colleghe (rispettando sempre riposi fissi ed esenzione festivi)."
-            )
-
-            if file_dim is None:
-                st.warning("Carica il file **Dimensionamento Turni (7x24)** nella barra laterale per usare questo modulo.")
-            else:
-                sc_key = "Medio" if scenario_fabb == "Medio" else "P80"
-                fabb_sett, _ = carica_matrice_7x24(file_dim, scenario=sc_key)
-
-                file_piano_pub = st.file_uploader(
-                    "Carica il Piano Turni Definitivo già pubblicato (.xlsx)",
-                    type=["xlsx"],
-                    key="up_malattia",
-                )
-
-                if file_piano_pub is not None:
-                    xls_pub = pd.ExcelFile(file_piano_pub)
-                    fogli_turni = [s for s in xls_pub.sheet_names if s.startswith("Turni_")]
-
-                    if not fogli_turni:
-                        st.error("Nessun foglio 'Turni_YYYY-MM' trovato nel file caricato.")
-                    else:
-                        foglio_sel = st.selectbox("Seleziona il mese da riparare:", fogli_turni)
-                        nome_mese_sel = foglio_sel.replace("Turni_", "")
-                        anno_m, mese_m = map(int, nome_mese_sel.split("-"))
-                        num_gg_m = calendar.monthrange(anno_m, mese_m)[1]
-
-                        piano_orig, colonne_date = leggi_piano_pubblicato_mese(file_piano_pub, foglio_sel)
-
-                        c1, c2, c3 = st.columns(3)
-                        mappa_nomi = {op["nome"]: op["id"] for op in operatori}
-                        nomi_malati = c1.multiselect(
-                            "Operatrice/i in malattia:",
-                            options=list(mappa_nomi.keys()),
-                        )
-                        gg_da = c2.number_input("Dal giorno del mese", min_value=1, max_value=num_gg_m, value=10)
-                        gg_a = c3.number_input("Al giorno del mese", min_value=int(gg_da), max_value=num_gg_m, value=min(int(gg_da) + 2, num_gg_m))
-
-                        col_opt1, col_opt2 = st.columns(2)
-                        mod_rip = col_opt1.radio(
-                            "Strategia di intervento:",
-                            [
-                                "Ripara solo emergenze critiche (Notti / Presidio H24)",
-                                "Ripristina copertura 100% (anche picchi diurni)",
-                            ],
-                        )
-                        consenti_r = col_opt2.checkbox(
-                            "Consenti di richiamare chi è in Riposo non contrattuale (R) se indispensabile",
-                            value=True,
-                            help="I riposi fissi (Riposo_1/2), le ferie (F) e l'esenzione festivi non vengono mai toccati.",
-                        )
-
-                        if st.button("Calcola Sostituzione Ottimale", type="primary", disabled=(len(nomi_malati) == 0)):
-                            id_malati = {mappa_nomi[n] for n in nomi_malati}
-                            mod_key = "solo_critiche" if "critiche" in mod_rip else "totale"
-
-                            with st.spinner("Calcolo riparazione a minima perturbazione..."):
-                                ris_rip = ripara_emergenza_malattia(
-                                    anno=anno_m,
-                                    mese=mese_m,
-                                    operatori=operatori,
-                                    fabb_sett=fabb_sett,
-                                    piano_orig=piano_orig,
-                                    colonne_date=colonne_date,
-                                    id_malati=id_malati,
-                                    giorno_inizio_mal=int(gg_da),
-                                    giorno_fine_mal=int(gg_a),
-                                    modalita_riparazione=mod_key,
-                                    consenti_richiamo_riposo=consenti_r,
-                                    abilita_serali=abilita_serali,
-                                    tempo_max=float(tempo_mese),
-                                )
-
-                            if "errore_status" in ris_rip:
-                                st.error(
-                                    f"Impossibile trovare una sostituzione valida ({ris_rip['errore_status']}). "
-                                    "Verifica i vincoli di riposo 11h o le esenzioni."
-                                )
-                            else:
-                                st.session_state["risultati_step3"] = {
-                                    "nome_mese": nome_mese_sel,
-                                    "ris_rip": ris_rip,
-                                    "excel_rip": esporta_piano_riparato(nome_mese_sel, ris_rip["df_cal"], ris_rip["df_modifiche"]),
-                                }
-
-                if "risultati_step3" in st.session_state:
-                    res3 = st.session_state["risultati_step3"]
-                    ris_rip = res3["ris_rip"]
-                    nome_mese_r = res3["nome_mese"]
-
-                    st.divider()
-                    k1, k2, k3, k4 = st.columns(4)
-                    k1.metric("Stabilità Piano Reparto", f"{ris_rip['stabilita_pct']}%")
-                    k2.metric("Colleghe Coinvolte", f"{ris_rip['colleghe_coinvolte']}")
-                    k3.metric("Turni Modificati", f"{ris_rip['n_modifiche_colleghe']}")
-                    k4.metric("Ore Scoperte Residue", f"{ris_rip['ore_scoperte_residue']} h")
-
-                    st.subheader("Impatto Orario: Prima vs Buco Malattia vs Dopo Riparazione")
-                    giorni_disp = list(ris_rip["confronto_giorni"].keys())
-                    g_mal_sel = st.selectbox("Seleziona il giorno da ispezionare:", giorni_disp, key="sel_giorno_mal")
-                    st.altair_chart(
-                        grafico_prima_dopo_malattia(ris_rip["confronto_giorni"][g_mal_sel], g_mal_sel),
-                        use_container_width=True,
-                    )
-
-                    st.subheader("Elenco Puntuale Modifiche da Comunicare")
-                    if ris_rip["df_modifiche"].empty:
-                        st.success("Nessuna modifica necessaria per le colleghe.")
-                    else:
-                        st.dataframe(ris_rip["df_modifiche"], use_container_width=True, hide_index=True)
-
-                    st.subheader(f"Tabellone Aggiornato ({nome_mese_r})")
-                    st.dataframe(ris_rip["df_cal"], use_container_width=True, hide_index=True)
-
-                    st.divider()
-                    st.download_button(
-                        label=f"Scarica Piano Riparato {nome_mese_r} (.xlsx)",
-                        data=res3["excel_rip"],
-                        file_name=f"Piano_Riparato_{nome_mese_r}.xlsx",
-                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        type="primary",
-                        use_container_width=True,
-                    )
-
-    except Exception as e:
-        st.error(f"Errore: {e}")
+                    m1, m2, m3, m4, m5 = st
