@@ -1637,7 +1637,7 @@ with st.sidebar:
     file_anag = st.file_uploader("2. Anagrafica Operatori", type=["xlsx", "csv"])
 
     st.divider()
-st.header("Parametri Motore")
+    st.header("Parametri Motore")
     abilita_serali = st.checkbox("Abilita turni serali (S_16_24 / PT_19_24) tutti i giorni", value=True)
     serali_ven_sab_medio = st.checkbox(
         "Attiva serali (S_16_24 / PT_19_24) solo Ven e Sab (Scenario Medio)",
