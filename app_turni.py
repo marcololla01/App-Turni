@@ -1,6 +1,7 @@
 import calendar
 import datetime
 import io
+import re
 import altair as alt
 import pandas as pd
 import streamlit as st
@@ -71,6 +72,7 @@ MAPPA_ETICHETTE = {
 MAPPA_INVERSA = {}
 for k, v in MAPPA_ETICHETTE.items():
     MAPPA_INVERSA[k] = k
+    MAPPA_INVERSA[k.upper()] = k
     MAPPA_INVERSA[v] = k
 
 CODICI_ASSENZA = {
@@ -137,11 +139,26 @@ def lista_mesi(anno_inizio, mese_inizio, num_mesi):
 # PARSING FILE INPUT (FABBISOGNO & ANAGRAFICA)
 # ==========================================
 def genera_template_anagrafica():
-    """Genera un template Excel neutro di esempio (non vincolante per il calcolo)."""
+    """Genera un template Excel neutro di esempio con tutte le colonne contrattuali."""
     dati = [
-        {"ID": 0, "Nome": "Operatore_01", "Tipo": "FT", "Costo_Orario": 15.0, "Max_Giorni": 5, "Esenzione_Notte": "No", "Esenzione_Festivi": "No", "Riposo_Fisso": "Si", "Riposo_1": "Lunedì", "Riposo_2": "Martedì"},
-        {"ID": 1, "Nome": "Operatore_02", "Tipo": "FT", "Costo_Orario": 15.0, "Max_Giorni": 5, "Esenzione_Notte": "Si", "Esenzione_Festivi": "Si", "Riposo_Fisso": "Si", "Riposo_1": "Sabato", "Riposo_2": "Domenica"},
-        {"ID": 2, "Nome": "Operatore_03", "Tipo": "PT", "Costo_Orario": 13.0, "Max_Giorni": 5, "Esenzione_Notte": "Si", "Esenzione_Festivi": "No", "Riposo_Fisso": "No", "Riposo_1": "", "Riposo_2": ""},
+        {
+            "ID": 0, "Nome": "Operatore_01", "Tipo": "FT", "Costo_Orario": 15.0,
+            "Max_Giorni": 5, "Esenzione_Notte": "No", "Esenzione_Festivi": "No",
+            "Riposo_Fisso": "Si", "Riposo_1": "Lunedì", "Riposo_2": "Martedì",
+            "Turno_Fisso_SN": "No", "Tipo_Turno_Fisso": "",
+        },
+        {
+            "ID": 1, "Nome": "Operatore_02", "Tipo": "FT", "Costo_Orario": 15.0,
+            "Max_Giorni": 5, "Esenzione_Notte": "Si", "Esenzione_Festivi": "Si",
+            "Riposo_Fisso": "Si", "Riposo_1": "Sabato", "Riposo_2": "Domenica",
+            "Turno_Fisso_SN": "Si", "Tipo_Turno_Fisso": "08-16",
+        },
+        {
+            "ID": 2, "Nome": "Operatore_03", "Tipo": "PT", "Costo_Orario": 13.0,
+            "Max_Giorni": 5, "Esenzione_Notte": "Si", "Esenzione_Festivi": "No",
+            "Riposo_Fisso": "No", "Riposo_1": "", "Riposo_2": "",
+            "Turno_Fisso_SN": "Si", "Tipo_Turno_Fisso": "08-13",
+        },
     ]
     buffer = io.BytesIO()
     with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
@@ -154,12 +171,20 @@ def genera_template_anagrafica():
         dv_tipo = DataValidation(type="list", formula1='"FT,PT"', allow_blank=False)
         dv_si_no = DataValidation(type="list", formula1='"Si,No"', allow_blank=False)
         dv_gg = DataValidation(type="list", formula1='"Lunedì,Martedì,Mercoledì,Giovedì,Venerdì,Sabato,Domenica"', allow_blank=True)
+        dv_turni = DataValidation(
+            type="list",
+            formula1='"06-14,07-15,08-16,09-17,14-22,16-24,22-06,08-13,15-20,19-24"',
+            allow_blank=True,
+        )
         ws.add_data_validation(dv_tipo)
         ws.add_data_validation(dv_si_no)
         ws.add_data_validation(dv_gg)
+        ws.add_data_validation(dv_turni)
         dv_tipo.add("C2:C100")
         dv_si_no.add("F2:H100")
         dv_gg.add("I2:J100")
+        dv_si_no.add("K2:K100")
+        dv_turni.add("L2:L100")
     return buffer.getvalue()
 
 
@@ -214,20 +239,41 @@ def normalizza_giorno_it(val):
     return MAPPA_GIORNI_IT.get(s3, None)
 
 
+def normalizza_codice_turno(val):
+    """Converte vari formati ('8-16', '08-16', '08:00-16:00', 'C_08_16') nel codice tecnico del turno."""
+    if pd.isna(val):
+        return None
+    s = str(val).strip().upper()
+    if not s or s == "NAN":
+        return None
+    if s in MAPPA_INVERSA:
+        return MAPPA_INVERSA[s]
+    m = re.match(r"^(\d{1,2})(?::00)?\s*[-–/]\s*(\d{1,2})(?::00)?$", s)
+    if m:
+        h1, h2 = int(m.group(1)), int(m.group(2))
+        chiave = f"{h1:02d}-{h2:02d}"
+        if chiave in MAPPA_INVERSA:
+            return MAPPA_INVERSA[chiave]
+    return None
+
+
 def carica_anagrafica(uploaded_file):
-    """Legge dinamicamente qualsiasi file Anagrafica caricato dall'utente (N righe qualsiasi)."""
+    """Legge dinamicamente l'anagrafica con supporto a Riposo_1/2, Esenzione_Festivi e Turno_Fisso."""
     if uploaded_file.name.lower().endswith(".csv"):
         df = pd.read_csv(uploaded_file)
     else:
         df = pd.read_excel(uploaded_file)
 
     cols_lower = {c.strip().lower(): c for c in df.columns}
+    codici_ft_validi = {t[0] for t in (TURNI_FT_BASE + [TURNO_FT_SERA])}
+    codici_pt_validi = {t[0] for t in (TURNI_PT_BASE + [TURNO_PT_SERA])}
 
     operatori = []
     for _, r in df.iterrows():
         if pd.isna(r[cols_lower["id"]]):
             continue
 
+        nome_op = str(r[cols_lower["nome"]]).strip()
         tipo = str(r[cols_lower["tipo"]]).strip().upper()
         es_notte = normalizza_bool(r[cols_lower["esenzione_notte"]]) if "esenzione_notte" in cols_lower else False
         es_festivi = normalizza_bool(r[cols_lower["esenzione_festivi"]]) if "esenzione_festivi" in cols_lower else False
@@ -241,9 +287,30 @@ def carica_anagrafica(uploaded_file):
                     if g_norm and g_norm not in giorni_riposo:
                         giorni_riposo.append(g_norm)
 
+        # Lettura Turno Fisso (Turno_Fisso_SN + Tipo_Turno_Fisso)
+        col_tf_sn = next((cols_lower[k] for k in ("turno_fisso_sn", "turno_fisso") if k in cols_lower), None)
+        col_tf_tipo = next((cols_lower[k] for k in ("tipo_turno_fisso", "orario_turno_fisso") if k in cols_lower), None)
+
+        has_turno_fisso = normalizza_bool(r[col_tf_sn]) if col_tf_sn else False
+        cod_turno_fisso = None
+        if has_turno_fisso:
+            raw_tf = r[col_tf_tipo] if col_tf_tipo else None
+            cod_turno_fisso = normalizza_codice_turno(raw_tf)
+            if cod_turno_fisso is None:
+                raise ValueError(
+                    f"Operatrice '{nome_op}': Turno_Fisso_SN = Si ma Tipo_Turno_Fisso ('{raw_tf}') non riconosciuto. "
+                    f"Valori ammessi: {', '.join(MAPPA_ETICHETTE.values())}."
+                )
+            validi_tipo = codici_ft_validi if tipo == "FT" else codici_pt_validi
+            if cod_turno_fisso not in validi_tipo:
+                raise ValueError(
+                    f"Operatrice '{nome_op}' ({tipo}): il turno fisso '{MAPPA_ETICHETTE[cod_turno_fisso]}' "
+                    f"non è compatibile con il contratto {tipo}."
+                )
+
         operatori.append({
             "id": int(r[cols_lower["id"]]),
-            "nome": str(r[cols_lower["nome"]]).strip(),
+            "nome": nome_op,
             "tipo": tipo,
             "costo_orario": float(r[cols_lower["costo_orario"]]),
             "max_giorni": int(r[cols_lower["max_giorni"]]),
@@ -251,6 +318,8 @@ def carica_anagrafica(uploaded_file):
             "esenzione_festivi": es_festivi,
             "riposo_fisso": rip_fisso and len(giorni_riposo) > 0,
             "riposi_fissi_giorni": giorni_riposo,
+            "turno_fisso": has_turno_fisso and (cod_turno_fisso is not None),
+            "tipo_turno_fisso": cod_turno_fisso,
         })
     return operatori, df
 
@@ -616,7 +685,12 @@ def leggi_griglia_compilata(uploaded_file, operatori):
 def esegui_precheck(fogli_mesi, assenze_per_mese, operatori):
     errori = []
     avvisi = []
-    ft_notte = [op for op in operatori if op["tipo"] == "FT" and not op["esenzione_notte"]]
+    ft_notte = [
+        op for op in operatori
+        if op["tipo"] == "FT"
+        and not op["esenzione_notte"]
+        and not (op.get("turno_fisso") and op.get("tipo_turno_fisso") != "N_22_06")
+    ]
 
     for foglio in fogli_mesi:
         anno, mese = map(int, foglio.split("-"))
@@ -627,7 +701,7 @@ def esegui_precheck(fogli_mesi, assenze_per_mese, operatori):
             disp_notte = [op for op in ft_notte if (op["id"], d) not in ass]
             data_str = f"{d+1:02d}/{mese:02d}/{anno}"
             if len(disp_notte) == 0:
-                errori.append(f"{data_str}: 0 operatori FT abilitati alla notte disponibili (controlla ferie/riposi/esenzioni festivi).")
+                errori.append(f"{data_str}: 0 operatori FT abilitati alla notte disponibili (controlla ferie/riposi/turni fissi/esenzioni festivi).")
             elif len(disp_notte) == 1:
                 avvisi.append(f"{data_str}: solo 1 FT disponibile per la notte ({disp_notte[0]['nome']}).")
 
@@ -659,9 +733,14 @@ def risolvi_singolo_mese(
     num_gg = calendar.monthrange(anno, mese)[1]
     festivi = festivi_italiani(anno)
 
-    includi_serali = abilita_serali or serali_solo_ven_sab
-    turni_ft = TURNI_FT_BASE + ([TURNO_FT_SERA] if includi_serali else [])
-    turni_pt = TURNI_PT_BASE + ([TURNO_PT_SERA] if includi_serali else [])
+    # Include comunque i serali nel catalogo se un'operatrice li ha come turno fisso contrattuale
+    ha_fisso_ft_sera = any(op.get("turno_fisso") and op.get("tipo_turno_fisso") == "S_16_24" for op in operatori)
+    ha_fisso_pt_sera = any(op.get("turno_fisso") and op.get("tipo_turno_fisso") == "PT_19_24" for op in operatori)
+
+    includi_serali_ft = abilita_serali or serali_solo_ven_sab or ha_fisso_ft_sera
+    includi_serali_pt = abilita_serali or serali_solo_ven_sab or ha_fisso_pt_sera
+    turni_ft = TURNI_FT_BASE + ([TURNO_FT_SERA] if includi_serali_ft else [])
+    turni_pt = TURNI_PT_BASE + ([TURNO_PT_SERA] if includi_serali_pt else [])
 
     fabb_mese = []
     giorni_we_fest = []
@@ -699,16 +778,28 @@ def risolvi_singolo_mese(
         op_id = op["id"]
         lista_t = turni_ft if op["tipo"] == "FT" else turni_pt
         st_op = stato_prec[op_id]
+        is_tf = op.get("turno_fisso", False)
+        cod_tf = op.get("tipo_turno_fisso", None)
 
         for d in range(num_gg):
             if (op_id, d) in assenze_mese:
                 model.Add(lavora[(op_id, d)] == 0)
 
-            # Vincolo serali solo Venerdì (4) e Sabato (5) quando attivo
-            if serali_solo_ven_sab and date_mese[d].weekday() not in (4, 5):
+            # Vincolo Turno Fisso contrattuale: consente solo il turno specificato
+            if is_tf and cod_tf is not None:
                 for t_idx, (cod, _, _, _, _, _) in enumerate(lista_t):
-                    if cod in ("S_16_24", "PT_19_24"):
+                    if cod != cod_tf:
                         model.Add(x[(op_id, d, t_idx)] == 0)
+            else:
+                # Regole turni serali per chi NON ha turno fisso
+                if not abilita_serali and not serali_solo_ven_sab:
+                    for t_idx, (cod, _, _, _, _, _) in enumerate(lista_t):
+                        if cod in ("S_16_24", "PT_19_24"):
+                            model.Add(x[(op_id, d, t_idx)] == 0)
+                elif serali_solo_ven_sab and date_mese[d].weekday() not in (4, 5):
+                    for t_idx, (cod, _, _, _, _, _) in enumerate(lista_t):
+                        if cod in ("S_16_24", "PT_19_24"):
+                            model.Add(x[(op_id, d, t_idx)] == 0)
 
         if op["esenzione_notte"]:
             for d in range(num_gg):
@@ -732,7 +823,8 @@ def risolvi_singolo_mese(
         for start in range(len(sequenza_lav) - 6):
             model.Add(sum(sequenza_lav[start : start + 7]) <= op["max_giorni"])
 
-        if peso_rotazione > 0:
+        # Rotazione equa Mattina / Pomeriggio solo per chi NON ha turno fisso
+        if peso_rotazione > 0 and not is_tf:
             v_matt = model.NewIntVar(0, 200, f"m_cum_{op_id}")
             v_pom = model.NewIntVar(0, 200, f"p_cum_{op_id}")
             diff_mp = model.NewIntVar(0, 200, f"diff_mp_{op_id}")
@@ -760,7 +852,8 @@ def risolvi_singolo_mese(
             model.AddAbsEquality(diff_mp, v_matt - v_pom)
             penalita_rotazione.append(diff_mp * peso_rotazione)
 
-        if op["tipo"] == "FT" and not op["esenzione_notte"]:
+        # Equità notti solo per FT abilitate alla notte e senza turno fisso diurno
+        if op["tipo"] == "FT" and not op["esenzione_notte"] and not (is_tf and cod_tf != "N_22_06"):
             v_notte = model.NewIntVar(0, 150, f"n_cum_{op_id}")
             model.Add(
                 v_notte
@@ -1101,9 +1194,13 @@ def ripara_emergenza_malattia(
     num_gg = len(colonne_date)
     festivi = festivi_italiani(anno)
 
-    includi_serali = abilita_serali or serali_solo_ven_sab
-    turni_ft = TURNI_FT_BASE + ([TURNO_FT_SERA] if includi_serali else [])
-    turni_pt = TURNI_PT_BASE + ([TURNO_PT_SERA] if includi_serali else [])
+    ha_fisso_ft_sera = any(op.get("turno_fisso") and op.get("tipo_turno_fisso") == "S_16_24" for op in operatori)
+    ha_fisso_pt_sera = any(op.get("turno_fisso") and op.get("tipo_turno_fisso") == "PT_19_24" for op in operatori)
+
+    includi_serali_ft = abilita_serali or serali_solo_ven_sab or ha_fisso_ft_sera
+    includi_serali_pt = abilita_serali or serali_solo_ven_sab or ha_fisso_pt_sera
+    turni_ft = TURNI_FT_BASE + ([TURNO_FT_SERA] if includi_serali_ft else [])
+    turni_pt = TURNI_PT_BASE + ([TURNO_PT_SERA] if includi_serali_pt else [])
 
     fabb_mese = []
     giorni_we_fest = []
@@ -1141,6 +1238,8 @@ def ripara_emergenza_malattia(
         op_id = op["id"]
         lista_t = turni_ft if op["tipo"] == "FT" else turni_pt
         codici_t = [t[0] for t in lista_t]
+        is_tf = op.get("turno_fisso", False)
+        cod_tf = op.get("tipo_turno_fisso", None)
 
         for d in range(num_gg):
             orig = piano_orig.get((op_id, d), "R")
@@ -1172,11 +1271,20 @@ def ripara_emergenza_malattia(
                 model.Add(lavora[(op_id, d)] == 0)
                 continue
 
-            # Vincolo serali solo Venerdì (4) e Sabato (5) sui giorni futuri
-            if serali_solo_ven_sab and dt_curr.weekday() not in (4, 5):
+            # Vincolo Turno Fisso contrattuale anche in riparazione
+            if is_tf and cod_tf is not None:
                 for t_idx, (cod, _, _, _, _, _) in enumerate(lista_t):
-                    if cod in ("S_16_24", "PT_19_24"):
+                    if cod != cod_tf:
                         model.Add(x[(op_id, d, t_idx)] == 0)
+            else:
+                if not abilita_serali and not serali_solo_ven_sab:
+                    for t_idx, (cod, _, _, _, _, _) in enumerate(lista_t):
+                        if cod in ("S_16_24", "PT_19_24"):
+                            model.Add(x[(op_id, d, t_idx)] == 0)
+                elif serali_solo_ven_sab and dt_curr.weekday() not in (4, 5):
+                    for t_idx, (cod, _, _, _, _, _) in enumerate(lista_t):
+                        if cod in ("S_16_24", "PT_19_24"):
+                            model.Add(x[(op_id, d, t_idx)] == 0)
 
             if orig in codici_t:
                 idx_orig = codici_t.index(orig)
@@ -1619,7 +1727,7 @@ def esporta_piano_riparato(nome_mese, df_cal, df_modifiche):
 # INTERFACCIA STREAMLIT
 # ==========================================
 st.title("Pianificatore Turni H24 — Workflow Completo")
-st.caption("Riposi Contrattuali & Esenzione Festivi → Ottimizzazione & Rotazione Equa → Gestione Malattie")
+st.caption("Riposi & Turni Fissi Contrattuali → Ottimizzazione & Rotazione Equa → Gestione Malattie")
 
 with st.sidebar:
     st.header("File di Base")
@@ -1632,7 +1740,7 @@ with st.sidebar:
         data=genera_template_anagrafica(),
         file_name="template_anagrafica_vuoto.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        help="Scarica un modello Excel già impostato con i menu a tendina per inserire liberamente il tuo organico.",
+        help="Scarica un modello Excel già impostato con i menu a tendina (inclusi Turno_Fisso_SN e Tipo_Turno_Fisso).",
     )
     file_anag = st.file_uploader("2. Anagrafica Operatori", type=["xlsx", "csv"])
 
@@ -1685,11 +1793,13 @@ else:
         # --- TAB 1: GENERAZIONE GRIGLIA ---
         with tab1:
             st.subheader("Prepara il file Excel per la coordinatrice e le operatrici")
+            n_fissi = sum(1 for op in operatori if op.get("turno_fisso"))
             st.write(
                 f"Organico rilevato dal tuo file: **{len(operatori)} operatrici** "
                 f"({sum(1 for op in operatori if op['tipo'] == 'FT')} FT, "
-                f"{sum(1 for op in operatori if op['tipo'] == 'PT')} PT). "
-                "La griglia generata precompila automaticamente i riposi fissi (`Riposo_1`, `Riposo_2`) e le esenzioni festivi."
+                f"{sum(1 for op in operatori if op['tipo'] == 'PT')} PT"
+                + (f", di cui **{n_fissi}** con turno fisso contrattuale" if n_fissi > 0 else "")
+                + "). La griglia generata precompila automaticamente i riposi fissi (`Riposo_1`, `Riposo_2`) e le esenzioni festivi."
             )
             c1, c2, c3 = st.columns(3)
             anno_in = c1.number_input("Anno di inizio", min_value=2025, max_value=2030, value=2026)
@@ -1742,7 +1852,7 @@ else:
                             for a in avvisi:
                                 st.write(f"- {a}")
                     else:
-                        st.info("Pre-Check superato: copertura notturna compatibile con riposi, esenzioni festivi e ferie.")
+                        st.info("Pre-Check superato: copertura notturna compatibile con riposi, turni fissi, esenzioni festivi e ferie.")
 
                     if st.button("Avvia Ottimizzazione Quadrimestrale", type="primary", disabled=bool(errori)):
                         stato_curr = stato_iniziale
@@ -1799,12 +1909,12 @@ else:
                                 if st_err == "UNKNOWN":
                                     st.error(
                                         f"Tempo scaduto ({tempo_mese}s) sul mese {foglio}. "
-                                        "Aumenta lo slider 'Tempo max calcolo' o riduci i pesi di rotazione/equità."
+                                        "Aumenta lo slider 'Tempo max calcolo' o riduci i livelli di rotazione/equità."
                                     )
                                 else:
                                     st.error(
                                         f"Vincoli incompatibili ({st_err}) sul mese {foglio}. "
-                                        "Verifica le ferie sovrapposte."
+                                        "Verifica le ferie sovrapposte o eventuali turni fissi in conflitto."
                                     )
                                 fallito = True
                                 break
@@ -1916,7 +2026,7 @@ else:
             st.write(
                 "Carica il **Piano Turni Definitivo (.xlsx)** già pubblicato, indica chi è assente per malattia "
                 "e in quali giorni: il motore congela il passato e ripara eventuali scoperti cambiando il minor numero "
-                "possibile di turni alle colleghe (rispettando sempre riposi fissi ed esenzione festivi)."
+                "possibile di turni alle colleghe (rispettando sempre riposi fissi, turni fissi ed esenzione festivi)."
             )
 
             if file_dim is None:
@@ -1965,7 +2075,7 @@ else:
                         consenti_r = col_opt2.checkbox(
                             "Consenti di richiamare chi è in Riposo non contrattuale (R) se indispensabile",
                             value=True,
-                            help="I riposi fissi (Riposo_1/2), le ferie (F) e l'esenzione festivi non vengono mai toccati.",
+                            help="I riposi fissi (Riposo_1/2), i turni fissi, le ferie (F) e l'esenzione festivi non vengono mai toccati.",
                         )
 
                         if st.button("Calcola Sostituzione Ottimale", type="primary", disabled=(len(nomi_malati) == 0)):
@@ -1993,7 +2103,7 @@ else:
                             if "errore_status" in ris_rip:
                                 st.error(
                                     f"Impossibile trovare una sostituzione valida ({ris_rip['errore_status']}). "
-                                    "Verifica i vincoli di riposo 11h o le esenzioni."
+                                    "Verifica i vincoli di riposo 11h, i turni fissi o le esenzioni."
                                 )
                             else:
                                 st.session_state["risultati_step3"] = {
