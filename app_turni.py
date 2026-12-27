@@ -1637,15 +1637,30 @@ with st.sidebar:
     file_anag = st.file_uploader("2. Anagrafica Operatori", type=["xlsx", "csv"])
 
     st.divider()
-    st.header("Parametri Motore")
+st.header("Parametri Motore")
     abilita_serali = st.checkbox("Abilita turni serali (S_16_24 / PT_19_24) tutti i giorni", value=True)
     serali_ven_sab_medio = st.checkbox(
         "Attiva serali (S_16_24 / PT_19_24) solo Ven e Sab (Scenario Medio)",
         value=False,
         help="Quando lo Scenario Fabbisogno è 'Medio', limita i turni serali S_16_24 e PT_19_24 esclusivamente a Venerdì e Sabato (bloccandoli Lun–Gio e Dom).",
     )
-    peso_rotazione = st.slider("Forza Rotazione Mattina / Pomeriggio", 0, 30, 10)
-    peso_equita = st.slider("Forza Equità Notti & Weekend", 0, 50, 20)
+
+    mappa_rotazione = {"Spenta": 0, "Bassa": 5, "Bilanciata": 15, "Alta": 30}
+    livello_rot = st.select_slider(
+        "Rotazione Mattina / Pomeriggio",
+        options=list(mappa_rotazione.keys()),
+        value="Bilanciata",
+    )
+    peso_rotazione = mappa_rotazione[livello_rot]
+
+    mappa_equita = {"Spenta": 0, "Bassa": 10, "Bilanciata": 25, "Massima": 50}
+    livello_eq = st.select_slider(
+        "Equità Notti & Weekend",
+        options=list(mappa_equita.keys()),
+        value="Bilanciata",
+    )
+    peso_equita = mappa_equita[livello_eq]
+
     tempo_mese = st.slider("Tempo max calcolo per mese (sec)", 5, 60, 15)
 
 # Risoluzione logica turni serali in base allo scenario selezionato
