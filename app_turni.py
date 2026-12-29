@@ -19,6 +19,11 @@ ORE = list(range(24))
 ETICHETTE_ORE = [f"{h:02d}:00" for h in ORE]
 GIORNI = ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"]
 
+# Fasce orarie di pausa per i soli Full-Time (30 min retribuiti)
+SLOT_PRANZO = ["12:00-12:30", "12:30-13:00", "13:00-13:30", "13:30-14:00"]
+SLOT_CENA = ["19:00-19:30", "19:30-20:00", "20:00-20:30"]
+ORE_BUFFER_PAUSE = {12, 13, 19, 20}  # Buffer fisso +1 sulle ore interessate dalle pause
+
 MAPPA_GIORNI_IT = {
     "lun": "Lun", "lunedi": "Lun", "lunedì": "Lun",
     "mar": "Mar", "martedi": "Mar", "martedì": "Mar",
@@ -136,10 +141,72 @@ def lista_mesi(anno_inizio, mese_inizio, num_mesi):
 
 
 # ==========================================
+# STAGE 2: MICRO-SOLVER SCAGLIONAMENTO PAUSE FT
+# ==========================================
+def calcola_piano_pause_mese(df_cal, operatori):
+    """
+    Assegna in modo bilanciato uno slot da 30 min ai soli operatori Full-Time (FT):
+    - Turni Mattina/Centrali (M_06_14, M_07_15, C_08_16, C_09_17) -> 12:00-14:00
+    - Turni Pomeriggio/Sera (P_14_22, S_16_24) -> 19:00-20:30
+    - PT e Notte (N_22_06) esclusi.
+    """
+    colonne_fisse = {"ID", "Operatore", "Tipo", "Ore_Mese", "Notti", "Weekend/Fest"}
+    colonne_giorni = [c for c in df_cal.columns if c not in colonne_fisse]
+    tipo_per_id = {op["id"]: op["tipo"] for op in operatori}
+
+    turni_pranzo = {"M_06_14", "M_07_15", "C_08_16", "C_09_17"}
+    turni_cena = {"P_14_22", "S_16_24"}
+
+    righe_pause = []
+    matrice_pause = {int(r["ID"]): {} for _, r in df_cal.iterrows()}
+
+    for d_idx, col in enumerate(colonne_giorni):
+        in_pranzo = []
+        in_cena = []
+        for _, r in df_cal.iterrows():
+            op_id = int(r["ID"])
+            cod = str(r[col]).strip()
+            if tipo_per_id.get(op_id) != "FT":
+                matrice_pause[op_id][col] = "-"
+                continue
+            if cod in turni_pranzo:
+                in_pranzo.append((op_id, r["Operatore"], cod))
+            elif cod in turni_cena:
+                in_cena.append((op_id, r["Operatore"], cod))
+            else:
+                matrice_pause[op_id][col] = "-"
+
+        # Scaglionamento circolare sfalsato per giorno (evita di mandare sempre gli stessi alle 12:00)
+        in_pranzo_ord = sorted(in_pranzo, key=lambda x: (x[0] + d_idx) % max(1, len(in_pranzo)))
+        for idx_p, (op_id, nome_op, cod) in enumerate(in_pranzo_ord):
+            slot = SLOT_PRANZO[idx_p % len(SLOT_PRANZO)]
+            matrice_pause[op_id][col] = slot
+
+        in_cena_ord = sorted(in_cena, key=lambda x: (x[0] + d_idx) % max(1, len(in_cena)))
+        for idx_c, (op_id, nome_op, cod) in enumerate(in_cena_ord):
+            slot = SLOT_CENA[idx_c % len(SLOT_CENA)]
+            matrice_pause[op_id][col] = slot
+
+    for _, r in df_cal.iterrows():
+        op_id = int(r["ID"])
+        riga = {"ID": op_id, "Operatore": r["Operatore"], "Tipo": r["Tipo"]}
+        tot_p = 0
+        for col in colonne_giorni:
+            val = matrice_pause[op_id].get(col, "-")
+            riga[col] = val
+            if val != "-":
+                tot_p += 1
+        riga["Tot_Pause_Mese"] = tot_p
+        righe_pause.append(riga)
+
+    return pd.DataFrame(righe_pause)
+
+
+# ==========================================
 # PARSING FILE INPUT (FABBISOGNO & ANAGRAFICA)
 # ==========================================
 def genera_template_anagrafica():
-    """Genera un template Excel neutro di esempio con tutte le colonne contrattuali."""
+    """Genera un template Excel neutro con tutte le colonne contrattuali."""
     dati = [
         {
             "ID": 0, "Nome": "Operatore_01", "Tipo": "FT", "Costo_Orario": 15.0,
@@ -240,7 +307,6 @@ def normalizza_giorno_it(val):
 
 
 def normalizza_codice_turno(val):
-    """Converte vari formati ('8-16', '08-16', '08:00-16:00', 'C_08_16') nel codice tecnico del turno."""
     if pd.isna(val):
         return None
     s = str(val).strip().upper()
@@ -258,7 +324,6 @@ def normalizza_codice_turno(val):
 
 
 def carica_anagrafica(uploaded_file):
-    """Legge dinamicamente l'anagrafica con supporto a Riposo_1/2, Esenzione_Festivi e Turno_Fisso."""
     if uploaded_file.name.lower().endswith(".csv"):
         df = pd.read_csv(uploaded_file)
     else:
@@ -287,7 +352,6 @@ def carica_anagrafica(uploaded_file):
                     if g_norm and g_norm not in giorni_riposo:
                         giorni_riposo.append(g_norm)
 
-        # Lettura Turno Fisso (Turno_Fisso_SN + Tipo_Turno_Fisso)
         col_tf_sn = next((cols_lower[k] for k in ("turno_fisso_sn", "turno_fisso") if k in cols_lower), None)
         col_tf_tipo = next((cols_lower[k] for k in ("tipo_turno_fisso", "orario_turno_fisso") if k in cols_lower), None)
 
@@ -325,7 +389,7 @@ def carica_anagrafica(uploaded_file):
 
 
 # ==========================================
-# FUNZIONI GRAFICI ALTAIR (OPZIONI 1, 3, 4, 5)
+# FUNZIONI GRAFICI ALTAIR
 # ==========================================
 def grafico_h24_copertura(df_cop_mese, filtro_giorno):
     if filtro_giorno == "Media Mensile (tutti i giorni)":
@@ -709,7 +773,7 @@ def esegui_precheck(fogli_mesi, assenze_per_mese, operatori):
 
 
 # ==========================================
-# MOTORE MENSILE A CASCATA (ROTAZIONE + EQUITÀ)
+# MOTORE MENSILE A CASCATA (STAGE 1 + BUFFER)
 # ==========================================
 def risolvi_singolo_mese(
     anno,
@@ -724,6 +788,7 @@ def risolvi_singolo_mese(
     pomeriggi_cum,
     abilita_serali=True,
     serali_solo_ven_sab=False,
+    usa_buffer_pause=True,
     peso_rotazione=800,
     peso_equita=2500,
     tempo_max=20.0,
@@ -733,7 +798,6 @@ def risolvi_singolo_mese(
     num_gg = calendar.monthrange(anno, mese)[1]
     festivi = festivi_italiani(anno)
 
-    # Include comunque i serali nel catalogo se un'operatrice li ha come turno fisso contrattuale
     ha_fisso_ft_sera = any(op.get("turno_fisso") and op.get("tipo_turno_fisso") == "S_16_24" for op in operatori)
     ha_fisso_pt_sera = any(op.get("turno_fisso") and op.get("tipo_turno_fisso") == "PT_19_24" for op in operatori)
 
@@ -751,7 +815,11 @@ def risolvi_singolo_mese(
         wd = dt.weekday()
         is_fest = dt in festivi
         profilo_wd = 6 if is_fest else wd
-        fabb_mese.append(fabb_sett[profilo_wd])
+        riga_f = list(fabb_sett[profilo_wd])
+        if usa_buffer_pause:
+            for h_p in ORE_BUFFER_PAUSE:
+                riga_f[h_p] = riga_f[h_p] + 1
+        fabb_mese.append(riga_f)
         if wd >= 5 or is_fest:
             giorni_we_fest.append(d)
 
@@ -785,13 +853,11 @@ def risolvi_singolo_mese(
             if (op_id, d) in assenze_mese:
                 model.Add(lavora[(op_id, d)] == 0)
 
-            # Vincolo Turno Fisso contrattuale: consente solo il turno specificato
             if is_tf and cod_tf is not None:
                 for t_idx, (cod, _, _, _, _, _) in enumerate(lista_t):
                     if cod != cod_tf:
                         model.Add(x[(op_id, d, t_idx)] == 0)
             else:
-                # Regole turni serali per chi NON ha turno fisso
                 if not abilita_serali and not serali_solo_ven_sab:
                     for t_idx, (cod, _, _, _, _, _) in enumerate(lista_t):
                         if cod in ("S_16_24", "PT_19_24"):
@@ -823,7 +889,6 @@ def risolvi_singolo_mese(
         for start in range(len(sequenza_lav) - 6):
             model.Add(sum(sequenza_lav[start : start + 7]) <= op["max_giorni"])
 
-        # Rotazione equa Mattina / Pomeriggio solo per chi NON ha turno fisso
         if peso_rotazione > 0 and not is_tf:
             v_matt = model.NewIntVar(0, 200, f"m_cum_{op_id}")
             v_pom = model.NewIntVar(0, 200, f"p_cum_{op_id}")
@@ -852,7 +917,6 @@ def risolvi_singolo_mese(
             model.AddAbsEquality(diff_mp, v_matt - v_pom)
             penalita_rotazione.append(diff_mp * peso_rotazione)
 
-        # Equità notti solo per FT abilitate alla notte e senza turno fisso diurno
         if op["tipo"] == "FT" and not op["esenzione_notte"] and not (is_tf and cod_tf != "N_22_06"):
             v_notte = model.NewIntVar(0, 150, f"n_cum_{op_id}")
             model.Add(
@@ -873,7 +937,7 @@ def risolvi_singolo_mese(
             model.Add(v_we == we_cum[op_id] + sum(lavora[(op_id, d)] for d in giorni_we_fest))
             we_cum_vars.append(v_we)
 
-    # 3. Vincoli di Equità Cumulativa (Notti & Weekend)
+    # 3. Equità Cumulativa (Notti & Weekend)
     penalita_equita_vars = []
     if len(notti_cum_vars) >= 2 and peso_equita > 0:
         max_n = model.NewIntVar(0, 150, "max_notti_cum")
@@ -889,7 +953,6 @@ def risolvi_singolo_mese(
         model.AddMinEquality(min_w, we_cum_vars)
         penalita_equita_vars.append((max_w - min_w) * (peso_equita // 2))
 
-    # Esattamente 1 turno N_22_06 assegnato ogni sera
     for d in range(num_gg):
         notti_sera_d = []
         for op in operatori:
@@ -1132,7 +1195,7 @@ def risolvi_singolo_mese(
 
 
 # ==========================================
-# STEP 3: EMERGENZA MALATTIA (MINIMA PERTURBAZIONE)
+# STEP 3: EMERGENZA MALATTIA (PROTEZIONE R/F/P)
 # ==========================================
 def leggi_piano_pubblicato_mese(uploaded_file, nome_foglio):
     df = pd.read_excel(uploaded_file, sheet_name=nome_foglio)
@@ -1188,6 +1251,7 @@ def ripara_emergenza_malattia(
     consenti_richiamo_riposo=True,
     abilita_serali=True,
     serali_solo_ven_sab=False,
+    usa_buffer_pause=True,
     tempo_max=15.0,
 ):
     model = cp_model.CpModel()
@@ -1210,7 +1274,11 @@ def ripara_emergenza_malattia(
         date_mese.append(dt)
         wd = dt.weekday()
         is_fest = dt in festivi
-        fabb_mese.append(fabb_sett[6 if is_fest else wd])
+        riga_f = list(fabb_sett[6 if is_fest else wd])
+        if usa_buffer_pause:
+            for h_p in ORE_BUFFER_PAUSE:
+                riga_f[h_p] = riga_f[h_p] + 1
+        fabb_mese.append(riga_f)
         if wd >= 5 or is_fest:
             giorni_we_fest.append(d)
 
@@ -1253,6 +1321,7 @@ def ripara_emergenza_malattia(
                     model.Add(lavora[(op_id, d)] == 0)
                 continue
 
+            # Protezione R, F, P durante la malattia: la malattia blocca solo i giorni lavorativi
             if op_id in id_malati and d_start <= d <= d_end:
                 model.Add(lavora[(op_id, d)] == 0)
                 continue
@@ -1271,7 +1340,6 @@ def ripara_emergenza_malattia(
                 model.Add(lavora[(op_id, d)] == 0)
                 continue
 
-            # Vincolo Turno Fisso contrattuale anche in riparazione
             if is_tf and cod_tf is not None:
                 for t_idx, (cod, _, _, _, _, _) in enumerate(lista_t):
                     if cod != cod_tf:
@@ -1344,7 +1412,6 @@ def ripara_emergenza_malattia(
             target_h = min(fabb_mese[d][h], 1) if (0 <= h <= 5) else fabb_mese[d][h]
             model.Add(somma_attivi + scoperto[(d, h)] - esubero[(d, h)] == target_h)
 
-    # 4. Funzione Obiettivo di Riparazione
     tot_scop_futuro = sum(scoperto[(d, h)] for d in range(d_start, num_gg) for h in ORE)
     tot_esub_futuro = sum(esubero[(d, h)] for d in range(d_start, num_gg) for h in ORE)
     peso_scop = 1_500 if modalita_riparazione == "solo_critiche" else 100_000
@@ -1377,8 +1444,13 @@ def ripara_emergenza_malattia(
 
         for d, col_name in enumerate(colonne_date):
             orig = piano_orig.get((op_id, d), "R")
+
+            # Se il giorno selezionato per malattia era già R, F o P, NON viene sovrascritto con M
             if op_id in id_malati and d_start <= d <= d_end:
-                nuovo_cod = "M"
+                if orig in ("R", "F", "P"):
+                    nuovo_cod = orig
+                else:
+                    nuovo_cod = "M"
             elif orig in ("F", "P", "M"):
                 nuovo_cod = orig
             else:
@@ -1402,7 +1474,7 @@ def ripara_emergenza_malattia(
             if d >= d_start and nuovo_cod != orig:
                 orig_lbl = MAPPA_ETICHETTE.get(orig, orig)
                 nuovo_lbl = MAPPA_ETICHETTE.get(nuovo_cod, nuovo_cod)
-                if op_id in id_malati and d_start <= d <= d_end:
+                if op_id in id_malati and d_start <= d <= d_end and nuovo_cod == "M":
                     tipo_mod = "Malattia registrata"
                 elif orig == "R" and nuovo_cod != "R":
                     tipo_mod = "Richiamo da Riposo"
@@ -1463,10 +1535,74 @@ def ripara_emergenza_malattia(
 
 
 # ==========================================
-# ESPORTAZIONE EXCEL FORMATTATO + LEGENDA TURNI
+# ESPORTAZIONE EXCEL FORMATTATO + PAUSE + LEGENDA
 # ==========================================
+def scrivi_foglio_pause_formattato(writer, nome_foglio, df_pause):
+    colonne_fisse = {"ID", "Operatore", "Tipo", "Tot_Pause_Mese"}
+    colonne_giorni = [c for c in df_pause.columns if c not in colonne_fisse]
+
+    bordo_sottile = Side(border_style="thin", color="BFBFBF")
+    bordo = Border(left=bordo_sottile, right=bordo_sottile, top=bordo_sottile, bottom=bordo_sottile)
+
+    fill_header = PatternFill("solid", fgColor="1E6B52")
+    fill_pranzo = PatternFill("solid", fgColor="E2EFDA")
+    fill_cena = PatternFill("solid", fgColor="FFF2CC")
+    fill_vuoto = PatternFill("solid", fgColor="F2F2F2")
+    font_header = Font(bold=True, color="FFFFFF", size=10)
+    font_bold = Font(bold=True, color="000000", size=10)
+    font_normale = Font(color="000000", size=9)
+    font_vuoto = Font(color="808080", size=9)
+
+    df_pause.to_excel(writer, sheet_name=nome_foglio, index=False)
+    ws = writer.sheets[nome_foglio]
+    ws.freeze_panes = "D2"
+    ws.row_dimensions[1].height = 24
+
+    for c_idx in range(1, ws.max_column + 1):
+        cell = ws.cell(1, c_idx)
+        cell.fill = fill_header
+        cell.font = font_header
+        cell.border = bordo
+        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        col_name = str(cell.value)
+        if c_idx == 1:
+            ws.column_dimensions[get_column_letter(c_idx)].width = 5
+        elif c_idx == 2:
+            ws.column_dimensions[get_column_letter(c_idx)].width = 18
+        elif c_idx == 3:
+            ws.column_dimensions[get_column_letter(c_idx)].width = 6
+        elif col_name in colonne_giorni:
+            ws.column_dimensions[get_column_letter(c_idx)].width = 11.5
+        else:
+            ws.column_dimensions[get_column_letter(c_idx)].width = 14
+
+    for r_idx in range(2, ws.max_row + 1):
+        ws.row_dimensions[r_idx].height = 19
+        for c_idx in range(1, ws.max_column + 1):
+            cell = ws.cell(r_idx, c_idx)
+            val = str(cell.value or "").strip()
+            cell.border = bordo
+            cell.alignment = Alignment(horizontal="left" if c_idx == 2 else "center", vertical="center")
+            if c_idx <= 3 or c_idx == ws.max_column:
+                cell.font = font_bold if c_idx == 2 else font_normale
+            elif val in SLOT_PRANZO:
+                cell.fill = fill_pranzo
+                cell.font = font_normale
+            elif val in SLOT_CENA:
+                cell.fill = fill_cena
+                cell.font = font_normale
+            else:
+                cell.fill = fill_vuoto
+                cell.font = font_vuoto
+
+    ws.page_setup.orientation = ws.ORIENTATION_LANDSCAPE
+    ws.page_setup.paperSize = ws.PAPERSIZE_A4
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    ws.page_setup.fitToWidth = 1
+    ws.page_setup.fitToHeight = 0
+
+
 def scrivi_foglio_legenda_turni(writer):
-    """Crea il foglio 'Legenda_Turni' chiaro e colorato per le operatrici."""
     bordo_sottile = Side(border_style="thin", color="BFBFBF")
     bordo = Border(left=bordo_sottile, right=bordo_sottile, top=bordo_sottile, bottom=bordo_sottile)
 
@@ -1486,15 +1622,15 @@ def scrivi_foglio_legenda_turni(writer):
     font_normale = Font(color="000000", size=10)
 
     righe_legenda = [
-        {"Codice_Tabellone": "06-14", "Fascia": "Mattina", "Contratto": "Full-Time (8h)", "Orario_Inizio": "06:00", "Orario_Fine": "14:00", "Descrizione": "Turno mattina anticipato"},
-        {"Codice_Tabellone": "07-15", "Fascia": "Mattina", "Contratto": "Full-Time (8h)", "Orario_Inizio": "07:00", "Orario_Fine": "15:00", "Descrizione": "Turno mattina intermedio"},
-        {"Codice_Tabellone": "08-16", "Fascia": "Mattina", "Contratto": "Full-Time (8h)", "Orario_Inizio": "08:00", "Orario_Fine": "16:00", "Descrizione": "Turno centrale mattutino"},
-        {"Codice_Tabellone": "09-17", "Fascia": "Mattina", "Contratto": "Full-Time (8h)", "Orario_Inizio": "09:00", "Orario_Fine": "17:00", "Descrizione": "Turno centrale copertura picco"},
-        {"Codice_Tabellone": "08-13", "Fascia": "Mattina", "Contratto": "Part-Time (5h)", "Orario_Inizio": "08:00", "Orario_Fine": "13:00", "Descrizione": "Turno Part-Time mattina"},
-        {"Codice_Tabellone": "14-22", "Fascia": "Pomeriggio", "Contratto": "Full-Time (8h)", "Orario_Inizio": "14:00", "Orario_Fine": "22:00", "Descrizione": "Turno pomeriggio standard"},
-        {"Codice_Tabellone": "16-24", "Fascia": "Pomeriggio / Sera", "Contratto": "Full-Time (8h)", "Orario_Inizio": "16:00", "Orario_Fine": "24:00", "Descrizione": "Turno serale fino a mezzanotte"},
-        {"Codice_Tabellone": "15-20", "Fascia": "Pomeriggio", "Contratto": "Part-Time (5h)", "Orario_Inizio": "15:00", "Orario_Fine": "20:00", "Descrizione": "Turno Part-Time pomeriggio"},
-        {"Codice_Tabellone": "19-24", "Fascia": "Pomeriggio / Sera", "Contratto": "Part-Time (5h)", "Orario_Inizio": "19:00", "Orario_Fine": "24:00", "Descrizione": "Turno Part-Time serale"},
+        {"Codice_Tabellone": "06-14", "Fascia": "Mattina", "Contratto": "Full-Time (8h)", "Orario_Inizio": "06:00", "Orario_Fine": "14:00", "Descrizione": "Turno mattina anticipato (pausa 30m in 12:00-14:00)"},
+        {"Codice_Tabellone": "07-15", "Fascia": "Mattina", "Contratto": "Full-Time (8h)", "Orario_Inizio": "07:00", "Orario_Fine": "15:00", "Descrizione": "Turno mattina intermedio (pausa 30m in 12:00-14:00)"},
+        {"Codice_Tabellone": "08-16", "Fascia": "Mattina", "Contratto": "Full-Time (8h)", "Orario_Inizio": "08:00", "Orario_Fine": "16:00", "Descrizione": "Turno centrale mattutino (pausa 30m in 12:00-14:00)"},
+        {"Codice_Tabellone": "09-17", "Fascia": "Mattina", "Contratto": "Full-Time (8h)", "Orario_Inizio": "09:00", "Orario_Fine": "17:00", "Descrizione": "Turno centrale copertura picco (pausa 30m in 12:00-14:00)"},
+        {"Codice_Tabellone": "08-13", "Fascia": "Mattina", "Contratto": "Part-Time (5h)", "Orario_Inizio": "08:00", "Orario_Fine": "13:00", "Descrizione": "Turno Part-Time mattina (nessuna pausa interna)"},
+        {"Codice_Tabellone": "14-22", "Fascia": "Pomeriggio", "Contratto": "Full-Time (8h)", "Orario_Inizio": "14:00", "Orario_Fine": "22:00", "Descrizione": "Turno pomeriggio standard (pausa 30m in 19:00-20:30)"},
+        {"Codice_Tabellone": "16-24", "Fascia": "Pomeriggio / Sera", "Contratto": "Full-Time (8h)", "Orario_Inizio": "16:00", "Orario_Fine": "24:00", "Descrizione": "Turno serale fino a mezzanotte (pausa 30m in 19:00-20:30)"},
+        {"Codice_Tabellone": "15-20", "Fascia": "Pomeriggio", "Contratto": "Part-Time (5h)", "Orario_Inizio": "15:00", "Orario_Fine": "20:00", "Descrizione": "Turno Part-Time pomeriggio (nessuna pausa interna)"},
+        {"Codice_Tabellone": "19-24", "Fascia": "Pomeriggio / Sera", "Contratto": "Part-Time (5h)", "Orario_Inizio": "19:00", "Orario_Fine": "24:00", "Descrizione": "Turno Part-Time serale (nessuna pausa interna)"},
         {"Codice_Tabellone": "22-06", "Fascia": "Notte", "Contratto": "Full-Time (8h)", "Orario_Inizio": "22:00", "Orario_Fine": "06:00 (+1g)", "Descrizione": "Presidio notturno H24 (1 operatrice dopo le 24:00)"},
         {"Codice_Tabellone": "R", "Fascia": "Assenza / Riposo", "Contratto": "Tutti", "Orario_Inizio": "-", "Orario_Fine": "-", "Descrizione": "Riposo settimanale o esenzione festività"},
         {"Codice_Tabellone": "F", "Fascia": "Assenza / Riposo", "Contratto": "Tutti", "Orario_Inizio": "-", "Orario_Fine": "-", "Descrizione": "Ferie approvate"},
@@ -1507,7 +1643,7 @@ def scrivi_foglio_legenda_turni(writer):
     ws = writer.sheets["Legenda_Turni"]
     ws.row_dimensions[1].height = 24
 
-    larghezze = [18, 20, 18, 15, 16, 48]
+    larghezze = [18, 20, 18, 15, 16, 54]
     for c_idx, w in enumerate(larghezze, start=1):
         cell = ws.cell(1, c_idx)
         cell.fill = fill_header
@@ -1524,7 +1660,6 @@ def scrivi_foglio_legenda_turni(writer):
             cell.border = bordo
             cell.alignment = Alignment(horizontal="left" if c_idx == 6 else "center", vertical="center")
             cell.font = font_bold if c_idx == 1 else font_normale
-
             if c_idx == 1:
                 if cod_val == "22-06":
                     cell.fill = fill_notte
@@ -1659,7 +1794,7 @@ def scrivi_foglio_turni_formattato(writer, nome_foglio, df_cal):
     ws.page_setup.fitToHeight = 0
 
 
-def esporta_piano_definitivo(df_kpi_mesi, df_equita, calendari_mesi):
+def esporta_piano_definitivo(df_kpi_mesi, df_equita, calendari_mesi, pause_mesi=None):
     buffer = io.BytesIO()
     bordo_sottile = Side(border_style="thin", color="BFBFBF")
     bordo = Border(left=bordo_sottile, right=bordo_sottile, top=bordo_sottile, bottom=bordo_sottile)
@@ -1688,13 +1823,15 @@ def esporta_piano_definitivo(df_kpi_mesi, df_equita, calendari_mesi):
 
         for nome_mese, df_cal in calendari_mesi.items():
             scrivi_foglio_turni_formattato(writer, f"Turni_{nome_mese}", df_cal)
+            if pause_mesi and nome_mese in pause_mesi:
+                scrivi_foglio_pause_formattato(writer, f"Pause_{nome_mese}", pause_mesi[nome_mese])
 
         scrivi_foglio_legenda_turni(writer)
 
     return buffer.getvalue()
 
 
-def esporta_piano_riparato(nome_mese, df_cal, df_modifiche):
+def esporta_piano_riparato(nome_mese, df_cal, df_modifiche, df_pause=None):
     buffer = io.BytesIO()
     bordo_sottile = Side(border_style="thin", color="BFBFBF")
     bordo = Border(left=bordo_sottile, right=bordo_sottile, top=bordo_sottile, bottom=bordo_sottile)
@@ -1703,6 +1840,8 @@ def esporta_piano_riparato(nome_mese, df_cal, df_modifiche):
 
     with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
         scrivi_foglio_turni_formattato(writer, f"Turni_{nome_mese}", df_cal)
+        if df_pause is not None:
+            scrivi_foglio_pause_formattato(writer, f"Pause_{nome_mese}", df_pause)
         df_modifiche.to_excel(writer, sheet_name="Elenco_Modifiche", index=False)
         ws_m = writer.sheets["Elenco_Modifiche"]
         ws_m.row_dimensions[1].height = 22
@@ -1727,12 +1866,12 @@ def esporta_piano_riparato(nome_mese, df_cal, df_modifiche):
 # INTERFACCIA STREAMLIT
 # ==========================================
 st.title("Pianificatore Turni H24 — Workflow Completo")
-st.caption("Riposi & Turni Fissi Contrattuali → Ottimizzazione & Rotazione Equa → Gestione Malattie")
+st.caption("Riposi & Turni Fissi → Ottimizzazione & Pause FT (Two-Stage) → Gestione Malattie")
 
 with st.sidebar:
     st.header("File di Base")
     file_dim = st.file_uploader("1. Dimensionamento Turni (7x24)", type=["xlsx", "csv"])
-    scenario_fabb = st.radio("Scenario Fabbisogno:", ["Medio", "P80 (Alta Affluenza)"])
+    scenario_fabb = st.radio("Scenario Fabbisogno:", ["Invernale", "Estivo"])
 
     st.divider()
     st.download_button(
@@ -1746,13 +1885,31 @@ with st.sidebar:
 
     st.divider()
     st.header("Parametri Motore")
-    abilita_serali = st.checkbox("Abilita turni serali (S_16_24 / PT_19_24) tutti i giorni", value=True)
-    serali_ven_sab_medio = st.checkbox(
-        "Attiva serali (S_16_24 / PT_19_24) solo Ven e Sab (Scenario Medio)",
+    abilita_serali = st.checkbox(
+        "Abilita turni serali (S_16_24/PT_19_24) tutti i giorni (Scenario Estivo)",
+        value=True,
+    )
+    serali_ven_sab_invernale = st.checkbox(
+        "Attiva serali (S_16_24 / PT_19_24) solo Ven e Sab (Scenario Invernale)",
         value=False,
-        help="Quando lo Scenario Fabbisogno è 'Medio', limita i turni serali S_16_24 e PT_19_24 esclusivamente a Venerdì e Sabato (bloccandoli Lun–Gio e Dom).",
+        help="Quando lo Scenario Fabbisogno è 'Invernale', limita i turni serali S_16_24 e PT_19_24 esclusivamente a Venerdì e Sabato.",
     )
 
+    st.divider()
+    st.header("Gestione Pause FT (30 min)")
+    modalita_pause = st.radio(
+        "Modalità pause (12:00-14:00 e 19:00-20:30):",
+        [
+            "Opzione B — Buffer fisso (+1)",
+            "Opzione A + B — Buffer fisso + Orario esatto (Pause_YYYY-MM)",
+        ],
+        index=1,
+        help="Le pause retribuite da 30 min riguardano solo i turni Full-Time (FT). Nell'Excel finale la modalità A+B genera il foglio dedicato Pause_YYYY-MM.",
+    )
+    usa_buffer_pause = True
+    genera_foglio_pause = "A + B" in modalita_pause
+
+    st.divider()
     mappa_rotazione = {"Spenta": 0, "Bassa": 5, "Bilanciata": 15, "Alta": 30}
     livello_rot = st.select_slider(
         "Rotazione Mattina / Pomeriggio",
@@ -1772,11 +1929,14 @@ with st.sidebar:
     tempo_mese = st.slider("Tempo max calcolo per mese (sec)", 5, 60, 15)
 
 # Risoluzione logica turni serali in base allo scenario selezionato
-if scenario_fabb == "Medio" and serali_ven_sab_medio:
+if scenario_fabb == "Invernale" and serali_ven_sab_invernale:
     usa_serali_eff = True
     serali_solo_ven_sab_eff = True
-else:
+elif scenario_fabb == "Estivo":
     usa_serali_eff = abilita_serali
+    serali_solo_ven_sab_eff = False
+else:
+    usa_serali_eff = False
     serali_solo_ven_sab_eff = False
 
 if file_anag is None:
@@ -1826,11 +1986,11 @@ else:
             if file_dim is None:
                 st.warning("Carica anche il file **Dimensionamento Turni (7x24)** nella barra laterale per poter avviare l'ottimizzazione.")
             else:
-                sc_key = "Medio" if scenario_fabb == "Medio" else "P80"
+                sc_key = "Medio" if scenario_fabb == "Invernale" else "P80"
                 fabb_sett, _ = carica_matrice_7x24(file_dim, scenario=sc_key)
 
                 if serali_solo_ven_sab_eff:
-                    st.info("Modalità serali attiva: **S_16_24** e **PT_19_24** consentiti solo **Venerdì e Sabato** (Scenario Medio).")
+                    st.info("Modalità serali attiva: **S_16_24** e **PT_19_24** consentiti solo **Venerdì e Sabato** (Scenario Invernale).")
 
                 file_griglia = st.file_uploader(
                     "Carica il file Griglia_Ferie_Riposi compilato (.xlsx)",
@@ -1877,6 +2037,7 @@ else:
 
                         kpi_mesi = []
                         calendari_mesi = {}
+                        pause_mesi = {}
                         coperture_h24_mesi = {}
                         capacita_gg_mesi = {}
                         barra = st.progress(0)
@@ -1899,6 +2060,7 @@ else:
                                 pomeriggi_cum=pomeriggi_cum,
                                 abilita_serali=usa_serali_eff,
                                 serali_solo_ven_sab=serali_solo_ven_sab_eff,
+                                usa_buffer_pause=usa_buffer_pause,
                                 peso_rotazione=peso_rotazione * 100,
                                 peso_equita=peso_equita * 100,
                                 tempo_max=float(tempo_mese),
@@ -1921,6 +2083,8 @@ else:
 
                             kpi_mesi.append(ris["kpi"])
                             calendari_mesi[foglio] = ris["df_cal"]
+                            if genera_foglio_pause:
+                                pause_mesi[foglio] = calcola_piano_pause_mese(ris["df_cal"], operatori)
                             coperture_h24_mesi[foglio] = ris["df_cop_h24"]
                             capacita_gg_mesi[foglio] = ris["df_capacita_gg"]
                             stato_curr = ris["nuovo_stato"]
@@ -1944,9 +2108,15 @@ else:
                                 "df_kpi_mesi": df_kpi_mesi,
                                 "df_equita": df_equita,
                                 "calendari_mesi": calendari_mesi,
+                                "pause_mesi": pause_mesi,
                                 "coperture_h24_mesi": coperture_h24_mesi,
                                 "capacita_gg_mesi": capacita_gg_mesi,
-                                "excel_out": esporta_piano_definitivo(df_kpi_mesi, df_equita, calendari_mesi),
+                                "excel_out": esporta_piano_definitivo(
+                                    df_kpi_mesi,
+                                    df_equita,
+                                    calendari_mesi,
+                                    pause_mesi=pause_mesi if genera_foglio_pause else None,
+                                ),
                             }
 
                 if "risultati_step2" in st.session_state:
@@ -1954,6 +2124,7 @@ else:
                     df_kpi_mesi = res2["df_kpi_mesi"]
                     df_equita = res2["df_equita"]
                     calendari_mesi = res2["calendari_mesi"]
+                    pause_mesi = res2.get("pause_mesi", {})
                     coperture_h24_mesi = res2["coperture_h24_mesi"]
                     capacita_gg_mesi = res2["capacita_gg_mesi"]
                     fogli_ris = res2["fogli_mesi"]
@@ -1995,20 +2166,25 @@ else:
                         key="sel_giorno_h24",
                     )
                     st.altair_chart(grafico_h24_copertura(df_cop_sel, filtro_g), use_container_width=True)
-
                     st.altair_chart(grafico_radar_capacita(capacita_gg_mesi[mese_vis], mese_vis), use_container_width=True)
 
-                    t_cal, t_kpi, t_eq = st.tabs([
+                    tabs_vis = [
                         f"Calendario Turni ({mese_vis})",
                         "Riepilogo Mensile",
                         "Tabella Rotazione & Equità",
-                    ])
-                    with t_cal:
+                    ]
+                    if mese_vis in pause_mesi:
+                        tabs_vis.append(f"Pause FT 30m ({mese_vis})")
+                    objs_tab = st.tabs(tabs_vis)
+                    with objs_tab[0]:
                         st.dataframe(calendari_mesi[mese_vis], use_container_width=True, hide_index=True)
-                    with t_kpi:
+                    with objs_tab[1]:
                         st.dataframe(df_kpi_mesi, use_container_width=True, hide_index=True)
-                    with t_eq:
+                    with objs_tab[2]:
                         st.dataframe(df_equita, use_container_width=True, hide_index=True)
+                    if mese_vis in pause_mesi:
+                        with objs_tab[3]:
+                            st.dataframe(pause_mesi[mese_vis], use_container_width=True, hide_index=True)
 
                     st.divider()
                     st.download_button(
@@ -2020,19 +2196,19 @@ else:
                         use_container_width=True,
                     )
 
-        # --- TAB 3: EMERGENZA MALATTIA (SHIFT REPAIR + OPZIONE 5) ---
+        # --- TAB 3: EMERGENZA MALATTIA ---
         with tab3:
             st.subheader("Gestione Emergenze Malattia (Ripianificazione a Minima Perturbazione)")
             st.write(
                 "Carica il **Piano Turni Definitivo (.xlsx)** già pubblicato, indica chi è assente per malattia "
-                "e in quali giorni: il motore congela il passato e ripara eventuali scoperti cambiando il minor numero "
-                "possibile di turni alle colleghe (rispettando sempre riposi fissi, turni fissi ed esenzione festivi)."
+                "e in quali giorni: il motore congela il passato, **non sovrascrive mai `R`, `F` o `P` con la malattia** "
+                "e ripara eventuali scoperti cambiando il minor numero possibile di turni alle colleghe."
             )
 
             if file_dim is None:
                 st.warning("Carica il file **Dimensionamento Turni (7x24)** nella barra laterale per usare questo modulo.")
             else:
-                sc_key = "Medio" if scenario_fabb == "Medio" else "P80"
+                sc_key = "Medio" if scenario_fabb == "Invernale" else "P80"
                 fabb_sett, _ = carica_matrice_7x24(file_dim, scenario=sc_key)
 
                 file_piano_pub = st.file_uploader(
@@ -2097,6 +2273,7 @@ else:
                                     consenti_richiamo_riposo=consenti_r,
                                     abilita_serali=usa_serali_eff,
                                     serali_solo_ven_sab=serali_solo_ven_sab_eff,
+                                    usa_buffer_pause=usa_buffer_pause,
                                     tempo_max=float(tempo_mese),
                                 )
 
@@ -2106,10 +2283,17 @@ else:
                                     "Verifica i vincoli di riposo 11h, i turni fissi o le esenzioni."
                                 )
                             else:
+                                df_pause_rip = calcola_piano_pause_mese(ris_rip["df_cal"], operatori) if genera_foglio_pause else None
                                 st.session_state["risultati_step3"] = {
                                     "nome_mese": nome_mese_sel,
                                     "ris_rip": ris_rip,
-                                    "excel_rip": esporta_piano_riparato(nome_mese_sel, ris_rip["df_cal"], ris_rip["df_modifiche"]),
+                                    "df_pause_rip": df_pause_rip,
+                                    "excel_rip": esporta_piano_riparato(
+                                        nome_mese_sel,
+                                        ris_rip["df_cal"],
+                                        ris_rip["df_modifiche"],
+                                        df_pause=df_pause_rip,
+                                    ),
                                 }
 
                 if "risultati_step3" in st.session_state:
