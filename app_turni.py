@@ -1900,14 +1900,14 @@ with st.sidebar:
     modalita_pause = st.radio(
         "Modalità pause (12:00-14:00 e 19:00-20:30):",
         [
-            "Opzione B — Buffer fisso (+1)",
-            "Opzione A + B — Buffer fisso + Orario esatto (Pause_YYYY-MM)",
+            "Autogestione Pause",
+            "Schedulazione fissa delle Pause",
         ],
         index=1,
-        help="Le pause retribuite da 30 min riguardano solo i turni Full-Time (FT). Nell'Excel finale la modalità A+B genera il foglio dedicato Pause_YYYY-MM.",
+        help="Le pause retribuite da 30 min riguardano solo i turni Full-Time (FT). 'Schedulazione fissa delle Pause' genera anche il foglio dedicato Pause_YYYY-MM nell'Excel finale.",
     )
     usa_buffer_pause = True
-    genera_foglio_pause = "A + B" in modalita_pause
+    genera_foglio_pause = (modalita_pause == "Schedulazione fissa delle Pause")
 
     st.divider()
     mappa_rotazione = {"Spenta": 0, "Bassa": 5, "Bilanciata": 15, "Alta": 30}
